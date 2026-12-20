@@ -90,13 +90,13 @@ $historico = $reclamacao->historico;
                             </div>
                         </div>
                     </div>
-                    <?php if ($reclamacao->bairro || $reclamacao->endereco): ?>
+                    <?php if ($reclamacao->bairro || $reclamacao->endereco || $reclamacao->cidade): ?>
                     <div class="col-12">
                         <div class="rounded p-2" style="background:#f8fafc;">
                             <div class="text-muted" style="font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;">Localização</div>
                             <div class="fw-semibold small mt-1">
                                 <i class="bi bi-geo-alt-fill me-1" style="color:#237a38;"></i>
-                                <?= Html::encode(implode(' — ', array_filter([(string)$reclamacao->endereco, (string)$reclamacao->bairro]))) ?>
+                                <?= Html::encode(implode(' — ', array_filter([(string)$reclamacao->endereco, (string)$reclamacao->bairro, $reclamacao->getCidadeUf(), $reclamacao->cep ? 'CEP ' . $reclamacao->getCepFormatado() : '']))) ?>
                             </div>
                         </div>
                     </div>

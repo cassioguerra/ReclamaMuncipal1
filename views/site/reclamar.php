@@ -94,14 +94,47 @@ $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (s
                             <div class="form-text text-end"><span data-contador="descricao">0</span>/2000</div>
                         </div>
 
-                        <!-- Endereço -->
+                        <!-- Localização: CEP -> cidade/UF/bairro/rua automáticos (ViaCEP) -->
+                        <div class="mb-4">
+                            <label class="form-label fw-semibold" for="cep">
+                                <i class="bi bi-geo-alt me-1"></i>CEP do local do problema
+                            </label>
+                            <div class="row g-2">
+                                <div class="col-sm-5">
+                                    <input type="text" id="cep" name="cep" class="form-control form-control-lg"
+                                           inputmode="numeric" autocomplete="postal-code" maxlength="14" required
+                                           placeholder="00000-000" value="<?= Html::encode($v('cep')) ?>">
+                                </div>
+                                <div class="col-sm-7 d-flex align-items-center">
+                                    <span id="cep-status" class="small text-muted" role="status" aria-live="polite">
+                                        Digite o CEP para preencher a cidade automaticamente.
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row mb-4">
+                            <div class="col-8">
+                                <label class="form-label fw-semibold" for="cidade"><i class="bi bi-buildings me-1"></i>Cidade</label>
+                                <input type="text" id="cidade" name="cidade" class="form-control form-control-lg"
+                                       maxlength="100" required placeholder="Cidade" value="<?= Html::encode($v('cidade')) ?>">
+                            </div>
+                            <div class="col-4">
+                                <label class="form-label fw-semibold" for="uf">UF</label>
+                                <select id="uf" name="uf" class="form-select form-select-lg" required>
+                                    <option value="">--</option>
+                                    <?php foreach (\app\models\Reclamacao::UFS as $sigla): ?>
+                                    <option value="<?= Html::encode($sigla) ?>" <?= strtoupper($v('uf')) === $sigla ? 'selected' : '' ?>><?= Html::encode($sigla) ?></option>
+                                    <?php endforeach ?>
+                                </select>
+                            </div>
+                        </div>
                         <div class="row mb-4">
                             <div class="col-md-8">
                                 <label class="form-label fw-semibold" for="endereco">
-                                    <i class="bi bi-geo-alt me-1"></i>Endereço / Localização
+                                    <i class="bi bi-signpost me-1"></i>Rua, número e ponto de referência
                                 </label>
                                 <input type="text" id="endereco" name="endereco" class="form-control form-control-lg"
-                                       placeholder="Rua, número, ponto de referência" maxlength="300" value="<?= Html::encode($v('endereco')) ?>">
+                                       placeholder="Ex.: Rua das Flores, 120, próximo à praça" maxlength="300" value="<?= Html::encode($v('endereco')) ?>">
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label fw-semibold" for="bairro">
@@ -307,5 +340,70 @@ $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (s
         campo.addEventListener('input', atualiza);
         atualiza();
     });
+})();
+</script>
+
+<script>
+(function () {
+    // Busca automática de endereço pelo CEP (ViaCEP, gratuita). Tudo continua editável:
+    // se a busca falhar ou o CEP não existir, a pessoa preenche cidade e UF à mão.
+    var cep = document.getElementById('cep'), cidade = document.getElementById('cidade'),
+        uf = document.getElementById('uf'), bairro = document.getElementById('bairro'),
+        rua = document.getElementById('endereco'), status = document.getElementById('cep-status');
+    var ultimo = '', ctrl = null;
+
+    function msg(texto, cor) { status.textContent = texto; status.className = 'small ' + (cor || 'text-muted'); }
+
+    function formata() {
+        var d = cep.value.replace(/\D/g, '').slice(0, 8);
+        cep.value = d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5) : d;
+        return d;
+    }
+
+    var preenchidoAuto = {};   // campos que o CEP preencheu (só esses podem ser sobrescritos)
+    function auto(el, valor) {
+        if (!el.value.trim() || preenchidoAuto[el.id]) { el.value = valor; preenchidoAuto[el.id] = true; }
+    }
+    ['cidade', 'uf', 'bairro', 'endereco'].forEach(function (id) {
+        document.getElementById(id).addEventListener('input', function () { preenchidoAuto[id] = false; });
+        document.getElementById(id).addEventListener('change', function () { preenchidoAuto[id] = false; });
+    });
+
+    function buscar(d) {
+        if (ctrl) { ctrl.abort(); }
+        var meu = ctrl = ('AbortController' in window) ? new AbortController() : null;
+        var timer = setTimeout(function () { if (meu) { meu.abort(); } }, 7000);
+        msg('Buscando CEP...', 'text-muted');
+        fetch('https://viacep.com.br/ws/' + d + '/json/', meu ? { signal: meu.signal } : {})
+            .then(function (r) { if (!r.ok) { throw new Error('http'); } return r.json(); })
+            .then(function (j) {
+                if (cep.value.replace(/\D/g, '') !== d) { return; }
+                if (j.erro) {
+                    ['cidade', 'uf', 'bairro', 'endereco'].forEach(function (id) { if (preenchidoAuto[id]) { document.getElementById(id).value = ''; preenchidoAuto[id] = false; } });
+                    msg('CEP não encontrado. Confira o número ou preencha cidade e UF.', 'text-danger'); return; }
+                if (j.localidade) { auto(cidade, j.localidade); }
+                if (j.uf) { auto(uf, j.uf); preenchidoAuto.uf = true; }
+                if (j.bairro) { auto(bairro, j.bairro); }
+                var rodouRua = false;
+                if (j.logradouro && (!rua.value.trim() || preenchidoAuto.endereco)) {
+                    rua.value = j.logradouro + ', '; preenchidoAuto.endereco = true; rodouRua = true;
+                }
+                msg('Encontrado: ' + (j.localidade || '') + '/' + (j.uf || '') + '. Complete com o número.', 'text-success');
+                if (rodouRua && document.activeElement === cep) { rua.focus(); }
+            })
+            .catch(function (e) {
+                if (e && e.name === 'AbortError' && ctrl !== meu) { return; }   // substituída por busca mais nova
+                if (cep.value.replace(/\D/g, '') !== d) { return; }
+                msg('Não foi possível buscar agora. Preencha cidade e UF manualmente.', 'text-warning');
+            })
+            .finally(function () { clearTimeout(timer); });
+    }
+
+    cep.addEventListener('input', function () {
+        var d = formata();
+        if (d.length === 8 && d !== ultimo) { ultimo = d; buscar(d); }
+        else if (d.length < 8) { ultimo = ''; msg('Digite o CEP para preencher a cidade automaticamente.'); }
+    });
+    formata();
 })();
 </script>

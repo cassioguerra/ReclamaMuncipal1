@@ -4,6 +4,10 @@
 /** @var app\models\Reclamacao[] $reclamacoes */
 /** @var string $protocolo */
 /** @var int|null $cidadaoId */
+/** @var string $uf */
+/** @var bool $verEndereco */
+/** @var string $cidade */
+/** @var array $cidadesComReclamacao */
 
 use app\models\Reclamacao;
 use yii\bootstrap5\Html;
@@ -53,6 +57,43 @@ $wrapClose = $isPublic ? '</div>' : '';
                         O protocolo é gerado automaticamente ao registrar a reclamação.
                     </p>
                     <?php endif ?>
+
+                    <!-- Busca por localização -->
+                    <hr class="my-3">
+                    <form method="get" action="<?= Url::to(['/site/consultar']) ?>" class="row g-2 align-items-end">
+                        <input type="hidden" name="r" value="site/consultar">
+                        <div class="col-4 col-md-3">
+                            <label class="form-label small fw-semibold mb-1" for="filtro-uf">Estado</label>
+                            <select id="filtro-uf" name="uf" class="form-select">
+                                <option value="">Todos</option>
+                                <?php foreach (Reclamacao::UFS as $sigla): ?>
+                                <option value="<?= Html::encode($sigla) ?>" <?= $uf === $sigla ? 'selected' : '' ?>><?= Html::encode($sigla) ?></option>
+                                <?php endforeach ?>
+                            </select>
+                        </div>
+                        <div class="col-8 col-md-6">
+                            <label class="form-label small fw-semibold mb-1" for="filtro-cidade">Cidade</label>
+                            <input type="text" id="filtro-cidade" name="cidade" class="form-control" maxlength="100"
+                                   list="lista-cidades" autocomplete="off"
+                                   placeholder="Digite ou escolha uma cidade"
+                                   value="<?= Html::encode($cidade) ?>">
+                            <datalist id="lista-cidades">
+                                <?php foreach ($cidadesComReclamacao as $c): ?>
+                                <option value="<?= Html::encode($c['cidade']) ?>"><?= Html::encode($c['cidade'] . '/' . $c['uf']) ?></option>
+                                <?php endforeach ?>
+                            </datalist>
+                        </div>
+                        <div class="col-12 col-md-3 d-grid">
+                            <button type="submit" class="btn btn-verde-principal">
+                                <i class="bi bi-geo-alt me-1"></i>Buscar por cidade
+                            </button>
+                        </div>
+                    </form>
+                    <?php if ($uf !== '' || $cidade !== ''): ?>
+                    <p class="small text-muted mt-2 mb-0">
+                        Filtrando por: <strong><?= Html::encode(trim($cidade . ($cidade !== '' && $uf !== '' ? ' / ' : '') . $uf)) ?></strong>
+                    </p>
+                    <?php endif ?>
                 </div>
             </div>
         </div>
@@ -62,12 +103,12 @@ $wrapClose = $isPublic ? '</div>' : '';
             <div class="col-12">
                 <div class="d-flex align-items-center justify-content-between mb-3">
                     <h4 class="mb-0 fw-bold text-verde">
-                        <?= $protocolo !== '' ? 'Resultado da Pesquisa' : 'Reclamações' ?>
+                        <?= ($protocolo !== '' || $uf !== '' || $cidade !== '') ? 'Resultado da Pesquisa' : 'Reclamações' ?>
                         <span class="badge bg-verde-suave text-verde ms-2" style="font-size:.75rem">
                             <?= count($reclamacoes) ?>
                         </span>
                     </h4>
-                    <?php if ($protocolo !== ''): ?>
+                    <?php if ($protocolo !== '' || $uf !== '' || $cidade !== ''): ?>
                     <a href="<?= Url::to(['/site/consultar']) ?>" class="btn btn-sm btn-verde-outline">
                         <i class="bi bi-x-circle me-1"></i>Limpar filtro
                     </a>
@@ -116,9 +157,16 @@ $wrapClose = $isPublic ? '</div>' : '';
                                 <?php endif ?>
                             </h5>
                             <span class="reclamacao-categoria"><?= $catNome ?></span>
-                            <?php if (!empty($rec->bairro) || !empty($rec->endereco)): ?>
+                            <?php
+                                $mostraRua = $verEndereco || ($cidadaoId !== null && (int) $rec->cidadao_id === $cidadaoId);
+                            ?>
+                            <?php if ($rec->getCidadeUf() !== '' || !empty($rec->bairro) || ($mostraRua && !empty($rec->endereco))): ?>
                             <span class="text-muted small ms-2">
-                                <i class="bi bi-geo-alt me-1"></i><?= Html::encode(trim(($rec->bairro ?? '') . ($rec->endereco ? ' — ' . $rec->endereco : ''))) ?>
+                                <i class="bi bi-geo-alt me-1"></i><?= Html::encode(implode(' — ', array_filter([
+                                    $rec->getCidadeUf(),
+                                    (string) $rec->bairro,
+                                    $mostraRua ? (string) $rec->endereco : '',
+                                ]))) ?>
                             </span>
                             <?php endif ?>
                         </div>

@@ -18,6 +18,9 @@ use yii\db\Expression;
  * @property int    $categoria_id
  * @property string $titulo
  * @property string $descricao
+ * @property string $cep
+ * @property string $cidade
+ * @property string $uf
  * @property string $endereco
  * @property string $bairro
  * @property string $urgencia
@@ -42,6 +45,9 @@ class Reclamacao extends OracleActiveRecord
     public const STATUS_RESOLVIDA = 'resolvida';
     public const STATUS_ARQUIVADA = 'arquivada';
 
+    /** Siglas das 27 unidades da federação. */
+    public const UFS = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+
     public static function tableName(): string
     {
         return 'reclamacao';
@@ -63,6 +69,15 @@ class Reclamacao extends OracleActiveRecord
     {
         return [
             [['cidadao_id', 'categoria_id', 'titulo', 'descricao'], 'required'],
+            // Localização: CEP (só dígitos, 8), cidade e UF obrigatórios em reclamações novas.
+            [['cep', 'cidade', 'uf'], 'filter', 'filter' => static fn($v) => is_scalar($v) ? trim((string) $v) : '', 'skipOnEmpty' => false],
+            ['cep', 'filter', 'filter' => static fn($v) => preg_replace('/[\s.\-]/', '', (string) $v), 'skipOnEmpty' => false],
+            ['uf',  'filter', 'filter' => static fn($v) => strtoupper((string) $v), 'skipOnEmpty' => false],
+            [['cep', 'cidade', 'uf'], 'required', 'message' => 'Informe {attribute}.'],
+            ['cep',    'match', 'pattern' => '/^\d{8}$/', 'message' => 'CEP deve ter 8 números.'],
+            ['uf',     'in', 'range' => self::UFS, 'message' => 'UF inválida.'],
+            ['cidade', 'string', 'min' => 2, 'max' => 100],
+            ['cidade', 'match', 'pattern' => '/^[^\x00-\x1F<>]+$/u', 'message' => 'Cidade contém caracteres inválidos.'],
             ['titulo',    'string', 'max' => 200],
             ['descricao', 'string', 'max' => 2000],
             ['endereco',  'string', 'max' => 300],
@@ -88,6 +103,9 @@ class Reclamacao extends OracleActiveRecord
             'descricao'    => 'Descrição',
             'endereco'     => 'Endereço',
             'bairro'       => 'Bairro',
+            'cep'          => 'CEP',
+            'cidade'       => 'Cidade',
+            'uf'           => 'UF',
             'urgencia'     => 'Urgência',
             'status_rec'   => 'Status',
             'created_at'   => 'Registrado em',
@@ -125,6 +143,22 @@ class Reclamacao extends OracleActiveRecord
     public function getStatusLabel(): string
     {
         return self::statusLabels()[$this->status_rec] ?? $this->status_rec;
+    }
+
+    /** "Cidade/UF" para listagens (vazio em reclamações antigas, sem localização). */
+    public function getCidadeUf(): string
+    {
+        if (!$this->hasAttribute('cidade')) {
+            return '';
+        }
+        return $this->cidade ? ($this->cidade . ($this->uf ? '/' . $this->uf : '')) : '';
+    }
+
+    /** CEP formatado 00000-000. */
+    public function getCepFormatado(): string
+    {
+        $c = $this->hasAttribute('cep') ? (string) $this->cep : '';
+        return strlen($c) === 8 ? substr($c, 0, 5) . '-' . substr($c, 5) : $c;
     }
 
     // -- Relações ---------------------------------------------------

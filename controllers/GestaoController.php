@@ -80,6 +80,13 @@ class GestaoController extends Controller
             $query->andWhere(['status_rec' => $statusFiltro]);
         }
 
+        // Filtro por cidade (texto; valores que não são texto são ignorados)
+        $cidadeBruta = Yii::$app->request->get('cidade', '');
+        $cidadeFiltro = is_string($cidadeBruta) ? mb_substr(trim($cidadeBruta), 0, 100, 'UTF-8') : '';
+        if ($cidadeFiltro !== '') {
+            $query->andWhere(['like', 'cidade', $cidadeFiltro]);
+        }
+
         $provider = new ActiveDataProvider([
             'query'      => $query,
             'key'        => 'id',
@@ -96,6 +103,7 @@ class GestaoController extends Controller
         return $this->render('index', [
             'provider'     => $provider,
             'statusFiltro' => $statusFiltro,
+            'cidadeFiltro' => $cidadeFiltro,
             'totais'       => $totais,
         ]);
     }

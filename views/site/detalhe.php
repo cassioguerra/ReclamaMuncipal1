@@ -26,6 +26,13 @@ $statusMap = [
     Reclamacao::STATUS_ARQUIVADA => ['badge' => 'status-arquivada', 'label' => 'Arquivada',     'icon' => 'bi-archive-fill',        'desc' => 'Esta reclamação foi arquivada.'],
 ];
 $sc = $statusMap[$reclamacao->status_rec] ?? $statusMap[Reclamacao::STATUS_PENDENTE];
+// Quem não é o autor não vê texto na 1ª pessoa ("sua reclamação", "obrigado por contribuir").
+if (!$isOwner) {
+    $sc['desc'] = [
+        Reclamacao::STATUS_PENDENTE  => 'Esta reclamação foi recebida e está aguardando análise.',
+        Reclamacao::STATUS_RESOLVIDA => 'O problema foi resolvido.',
+    ][$reclamacao->status_rec] ?? $sc['desc'];
+}
 
 $urgColors = [
     Reclamacao::URGENCIA_BAIXA => ['bg' => '#e8f5ec', 'color' => '#2e7d32', 'label' => 'Baixa'],
@@ -113,13 +120,16 @@ $bStyle = $bannerStyle[$reclamacao->status_rec] ?? $bannerStyle[Reclamacao::STAT
                             </div>
                         </div>
                     </div>
-                    <?php if ($reclamacao->bairro || $reclamacao->endereco): ?>
+                    <?php
+                    $mostraRua = $isOwner || (!Yii::$app->user->isGuest && Yii::$app->user->identity->isGestor());
+                    ?>
+                    <?php if ($reclamacao->bairro || $reclamacao->cidade || ($mostraRua && $reclamacao->endereco)): ?>
                     <div class="col-12">
                         <div class="rounded p-2" style="background:#f8fafc;">
                             <div class="text-muted" style="font-size:.68rem;text-transform:uppercase;letter-spacing:.5px;">Localização</div>
                             <div class="fw-semibold small mt-1">
                                 <i class="bi bi-geo-alt-fill me-1" style="color:#237a38;"></i>
-                                <?= Html::encode(implode(' — ', array_filter([(string)$reclamacao->endereco, (string)$reclamacao->bairro]))) ?>
+                                <?= Html::encode(implode(' — ', array_filter([$mostraRua ? (string)$reclamacao->endereco : '', (string)$reclamacao->bairro, $reclamacao->getCidadeUf(), ($mostraRua && $reclamacao->cep) ? 'CEP ' . $reclamacao->getCepFormatado() : '']))) ?>
                             </div>
                         </div>
                     </div>

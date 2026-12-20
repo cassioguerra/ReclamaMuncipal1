@@ -182,7 +182,7 @@ class SiteController extends Controller
                 ->one();
 
             // O navegador envia quebra de linha como \r\n (2 caracteres); o servidor conta 1.
-            foreach (['titulo', 'descricao', 'endereco', 'bairro'] as $campoTexto) {
+            foreach (['titulo', 'descricao', 'endereco', 'bairro', 'cep', 'cidade', 'uf'] as $campoTexto) {
                 if (isset($post[$campoTexto]) && is_string($post[$campoTexto])) {
                     $post[$campoTexto] = str_replace(["\r\n", "\r"], "\n", $post[$campoTexto]);
                 }
@@ -195,6 +195,9 @@ class SiteController extends Controller
             $model->descricao    = $post['descricao'] ?? '';
             $model->endereco     = $post['endereco'] ?? '';
             $model->bairro       = $post['bairro'] ?? '';
+            $model->cep          = $post['cep'] ?? '';
+            $model->cidade       = $post['cidade'] ?? '';
+            $model->uf           = $post['uf'] ?? '';
             $model->urgencia     = in_array($post['urgencia'] ?? '', [
                 Reclamacao::URGENCIA_BAIXA,
                 Reclamacao::URGENCIA_MEDIA,
@@ -343,12 +346,49 @@ class SiteController extends Controller
             $query->andWhere(['protocolo' => strtoupper($protocolo)]);
         }
 
+        // Filtro por localização (UF e/ou cidade). Valores que não são texto são ignorados.
+        $ufBruto     = Yii::$app->request->get('uf', '');
+        $cidadeBruta = Yii::$app->request->get('cidade', '');
+        $uf     = is_string($ufBruto) ? strtoupper(trim($ufBruto)) : '';
+        $cidade = is_string($cidadeBruta) ? mb_substr(trim($cidadeBruta), 0, 100, 'UTF-8') : '';
+        if (!in_array($uf, Reclamacao::UFS, true)) {
+            $uf = '';
+        }
+        if ($uf !== '') {
+            $query->andWhere(['uf' => $uf]);
+        }
+        if ($cidade !== '') {
+            $query->andWhere(['like', 'cidade', $cidade]);
+        }
+
         $reclamacoes = $query->orderBy(['id' => SORT_DESC])->limit(100)->all();
 
+        // Cidades que já têm reclamações (para o seletor do filtro).
+        try {
+            $cidadesComReclamacao = (new \yii\db\Query())
+            ->select(['uf', 'cidade'])
+            ->from(Reclamacao::tableName())
+            ->where(['and', ['not', ['cidade' => null]], ['<>', 'cidade', '']])
+            ->groupBy(['uf', 'cidade'])
+            ->orderBy(['uf' => SORT_ASC, 'cidade' => SORT_ASC])
+            ->limit(500)
+            ->all();
+        } catch (\yii\db\Exception $e) {
+            Yii::error($e->getMessage(), 'app');
+            $cidadesComReclamacao = []; // coluna ainda não migrada: o Consultar segue funcionando
+        }
+
+        // Rua/número/CEP só para o autor e para a gestão; o público vê cidade/UF e bairro.
+        $verEndereco = !Yii::$app->user->isGuest && Yii::$app->user->identity->isGestor();
+
         return $this->render('consultar', [
+            'verEndereco' => $verEndereco,
             'reclamacoes' => $reclamacoes,
             'protocolo'   => $protocolo,
             'cidadaoId'   => $cidadaoId,
+            'uf'          => $uf,
+            'cidade'      => $cidade,
+            'cidadesComReclamacao' => $cidadesComReclamacao,
         ]);
     }
 

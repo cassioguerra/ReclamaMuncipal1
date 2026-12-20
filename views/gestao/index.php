@@ -3,6 +3,7 @@
 /** @var yii\web\View $this */
 /** @var yii\data\ActiveDataProvider $provider */
 /** @var string|null $statusFiltro */
+/** @var string $cidadeFiltro */
 /** @var array $totais */
 
 use app\models\Reclamacao;
@@ -79,7 +80,14 @@ $this->title = 'Gestão de Reclamações';
             </span>
             <?php endif ?>
         </h6>
-        <?php if ($statusFiltro): ?>
+        <form method="get" action="<?= Url::to(['/gestao/index']) ?>" class="d-flex gap-2 ms-auto me-2">
+            <input type="hidden" name="r" value="gestao/index">
+            <?php if ($statusFiltro): ?><input type="hidden" name="status" value="<?= Html::encode($statusFiltro) ?>"><?php endif ?>
+            <input type="text" name="cidade" class="form-control form-control-sm" maxlength="100"
+                   placeholder="Filtrar por cidade" value="<?= Html::encode($cidadeFiltro) ?>" style="min-width:150px">
+            <button class="btn btn-sm btn-outline-success" type="submit"><i class="bi bi-search"></i></button>
+        </form>
+        <?php if ($statusFiltro || $cidadeFiltro !== ''): ?>
         <?= Html::a(
             '<i class="bi bi-x-circle me-1"></i>Limpar filtro',
             Url::to(['/gestao/index']),
@@ -104,6 +112,7 @@ $this->title = 'Gestão de Reclamações';
                     <tr>
                         <th class="ps-4" style="width:130px;">Protocolo</th>
                         <th>Título</th>
+                        <th style="width:140px;">Cidade</th>
                         <th style="width:160px;">Cidadão</th>
                         <th style="width:130px;">Categoria</th>
                         <th style="width:90px;">Urgência</th>
@@ -142,6 +151,7 @@ $this->title = 'Gestão de Reclamações';
                             <?= Html::encode($r->titulo) ?>
                         </div>
                     </td>
+                    <td class="text-muted small"><?= Html::encode($r->getCidadeUf() ?: '—') ?></td>
                     <td class="text-muted small">
                         <?= Html::encode($r->cidadao
                             ? ($r->cidadao->nome_completo ?: $r->cidadao->username)
