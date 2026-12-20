@@ -12,8 +12,11 @@ use app\models\Cidadao;
 use app\models\Reclamacao;
 use app\models\Categoria;
 use app\models\ReclamacaoFoto;
+use app\models\ReclamacaoHistorico;
 use app\models\ReclamacaoEvidencia;
 use app\models\Blog;
+use app\models\ReclamacaoComentario;
+use app\models\ComentarioDenuncia;
 use app\models\AlterarSenhaForm;
 use app\models\RedefinirSenhaForm;
 use app\components\Throttle;
@@ -30,10 +33,10 @@ class SiteController extends Controller
         return [
             'access' => [
                 'class' => AccessControl::class,
-                'only' => ['logout', 'reclamar', 'perfil', 'dashboard', 'alterar-senha'],
+                'only' => ['logout', 'reclamar', 'editar', 'perfil', 'dashboard', 'alterar-senha', 'comentar', 'comentario-apagar', 'comentario-denunciar'],
                 'rules' => [
                     [
-                        'actions' => ['logout', 'reclamar', 'perfil', 'dashboard', 'alterar-senha'],
+                        'actions' => ['logout', 'reclamar', 'editar', 'perfil', 'dashboard', 'alterar-senha', 'comentar', 'comentario-apagar', 'comentario-denunciar'],
                         'allow' => true,
                         'roles' => ['@'],
                     ],
@@ -43,6 +46,9 @@ class SiteController extends Controller
                 'class' => VerbFilter::class,
                 'actions' => [
                     'logout' => ['post'],
+                    'comentar' => ['post'],
+                    'comentario-apagar' => ['post'],
+                    'comentario-denunciar' => ['post'],
                 ],
             ],
         ];
@@ -186,52 +192,15 @@ class SiteController extends Controller
         if (Yii::$app->request->isPost) {
             $post = Yii::$app->request->post();
 
-            $categoriaSlug = $post['categoria'] ?? '';
-            $categoria = Categoria::find()
-                ->where(['slug' => $categoriaSlug])
-                ->andWhere(['ativo' => 1])
-                ->one();
-
-            // O navegador envia quebra de linha como \r\n (2 caracteres); o servidor conta 1.
-            foreach (['titulo', 'descricao', 'endereco', 'bairro', 'cep', 'cidade', 'uf'] as $campoTexto) {
-                if (isset($post[$campoTexto]) && is_string($post[$campoTexto])) {
-                    $post[$campoTexto] = str_replace(["\r\n", "\r"], "\n", $post[$campoTexto]);
-                }
-            }
-
+            $post = $this->normalizarPostReclamacao($post);
             $model = new Reclamacao();
-            $model->cidadao_id   = Yii::$app->user->id;
-            $model->categoria_id = $categoria ? $categoria->id : null;
-            $model->titulo       = $post['titulo'] ?? '';
-            $model->descricao    = $post['descricao'] ?? '';
-            $model->endereco     = $post['endereco'] ?? '';
-            $model->bairro       = $post['bairro'] ?? '';
-            $model->cep          = $post['cep'] ?? '';
-            $model->cidade       = $post['cidade'] ?? '';
-            $model->uf           = $post['uf'] ?? '';
-            $model->urgencia     = in_array($post['urgencia'] ?? '', [
-                Reclamacao::URGENCIA_BAIXA,
-                Reclamacao::URGENCIA_MEDIA,
-                Reclamacao::URGENCIA_ALTA,
-            ], true) ? $post['urgencia'] : Reclamacao::URGENCIA_BAIXA;
-            $model->status_rec   = Reclamacao::STATUS_PENDENTE;
-
-            // Cidade e UF vêm do CEP (consulta no servidor): o que o navegador enviou é sobrescrito.
-            // Se o ViaCEP estiver fora do ar, vale o que foi digitado (validado pelo model).
-            $cepLimpo = preg_replace('/[\s.\-]/', '', (string) $model->cep);
-            if (preg_match('/^\d{8}$/', $cepLimpo)) {
-                $viaCep = \app\components\ViaCep::consultar($cepLimpo);
-                if ($viaCep === false) {
-                    Yii::$app->session->setFlash('error', 'CEP não encontrado. Confira o número digitado.');
-                    return $this->render('reclamar', ['old' => $post]);
-                }
-                if (is_array($viaCep)) {
-                    $model->cidade = $viaCep['cidade'];
-                    $model->uf     = $viaCep['uf'];
-                    if (trim((string) $model->bairro) === '' && $viaCep['bairro'] !== '') {
-                        $model->bairro = mb_substr($viaCep['bairro'], 0, 100, 'UTF-8');
-                    }
-                }
+            $model->cidadao_id = Yii::$app->user->id;
+            $model->status_rec = Reclamacao::STATUS_PENDENTE;
+            $erroCep = $this->aplicarPostNaReclamacao($model, $post);
+            $copiadaDe = $this->protocoloCopiado($post['copiar'] ?? null);
+            if ($erroCep !== null) {
+                Yii::$app->session->setFlash('error', $erroCep);
+                return $this->render('reclamar', ['old' => $post, 'copiadaDe' => $copiadaDe]);
             }
 
             $salvou = false;
@@ -242,12 +211,12 @@ class SiteController extends Controller
             } catch (\app\components\DadosInvalidosException $e) {
                 $transacao->rollBack();
                 Yii::$app->session->setFlash('error', $e->getMessage());
-                return $this->render('reclamar', ['old' => $post]);
+                return $this->render('reclamar', ['old' => $post, 'copiadaDe' => $copiadaDe]);
             } catch (\yii\db\Exception $e) {
                 $transacao->rollBack();
                 Yii::error('Falha ao salvar reclamação: ' . $e->getMessage(), 'reclamar');
                 Yii::$app->session->setFlash('error', 'Não foi possível registrar a reclamação agora. Seus dados foram mantidos; tente enviar novamente.');
-                return $this->render('reclamar', ['old' => $post]);
+                return $this->render('reclamar', ['old' => $post, 'copiadaDe' => $copiadaDe]);
             } finally {
                 if ($transacao->getIsActive()) {
                     $transacao->rollBack();
@@ -275,19 +244,246 @@ class SiteController extends Controller
                 $erros[] = $msgs[0];
             }
             Yii::$app->session->setFlash('error', implode(' ', $erros));
-            return $this->render('reclamar', ['old' => $post]);
+            return $this->render('reclamar', ['old' => $post, 'copiadaDe' => $copiadaDe]);
         }
 
-        return $this->render('reclamar', ['old' => []]);
+        // "Registrar de novo": pré-preenche com os dados de uma reclamação do próprio autor (sem fotos/protocolo/status).
+        $copiadaDe = null;
+        $old = [];
+        $copiarId = Yii::$app->request->get('copiar');
+        if ($copiarId !== null) {
+            $orig = $this->carregarParaCopia($copiarId);
+            $old = [
+                'categoria' => $orig->categoria ? (string) $orig->categoria->slug : '',
+                'titulo' => (string) $orig->titulo, 'descricao' => (string) $orig->descricao,
+                'urgencia' => (string) $orig->urgencia, 'cep' => (string) $orig->cep,
+                'cidade' => (string) $orig->cidade, 'uf' => (string) $orig->uf,
+                'bairro' => (string) $orig->bairro, 'endereco' => (string) $orig->endereco,
+                'copiar' => (string) $orig->id,
+            ];
+            $copiadaDe = (string) ($orig->protocolo ?: ('#' . $orig->id));
+        }
+        return $this->render('reclamar', ['old' => $old, 'copiadaDe' => $copiadaDe]);
+    }
+
+    /** Só texto: valor que não é string (ex.: array no POST) vira vazio; quebra de linha vira \n (conta 1, como no model). */
+    private function normalizarPostReclamacao(array $post): array
+    {
+        foreach (['categoria', 'titulo', 'descricao', 'endereco', 'bairro', 'cep', 'cidade', 'uf', 'urgencia', 'copiar'] as $campo) {
+            $v = $post[$campo] ?? '';
+            $post[$campo] = is_string($v) ? str_replace(["\r\n", "\r"], "\n", $v) : '';
+        }
+        return $post;
     }
 
     /**
-     * Salva as fotos enviadas (até 5, 10 MB cada, JPG/PNG/WEBP pelo conteúdo real do arquivo).
+     * Regras de criação/edição: categoria, textos, urgência e CEP (cidade/UF vêm do ViaCEP no servidor).
+     * A validação do model é feita por quem chama. Devolve mensagem de erro (CEP inexistente) ou null.
+     */
+    private function aplicarPostNaReclamacao(Reclamacao $model, array $post): ?string
+    {
+        $categoria = Categoria::find()->where(['slug' => $post['categoria'], 'ativo' => 1])->one();
+        $model->categoria_id = $categoria ? $categoria->id : null;
+        $model->titulo       = $post['titulo'];
+        $model->descricao    = $post['descricao'];
+        $model->endereco     = $post['endereco'];
+        $model->bairro       = $post['bairro'];
+        $model->cep          = $post['cep'];
+        $model->cidade       = $post['cidade'];
+        $model->uf           = $post['uf'];
+        $model->urgencia     = in_array($post['urgencia'], [
+            Reclamacao::URGENCIA_BAIXA,
+            Reclamacao::URGENCIA_MEDIA,
+            Reclamacao::URGENCIA_ALTA,
+        ], true) ? $post['urgencia'] : Reclamacao::URGENCIA_BAIXA;
+
+        // Cidade e UF vêm do CEP (consulta no servidor): o que o navegador enviou é sobrescrito.
+        // Se o ViaCEP estiver fora do ar, vale o que foi digitado (validado pelo model).
+        $cepLimpo = preg_replace('/[\s.\-]/', '', (string) $model->cep);
+        if (preg_match('/^\d{8}$/', $cepLimpo)) {
+            $viaCep = \app\components\ViaCep::consultar($cepLimpo);
+            if ($viaCep === false) {
+                return 'CEP não encontrado. Confira o número digitado.';
+            }
+            if (is_array($viaCep)) {
+                $model->cidade = $viaCep['cidade'];
+                $model->uf     = $viaCep['uf'];
+                if (trim((string) $model->bairro) === '' && $viaCep['bairro'] !== '') {
+                    $model->bairro = mb_substr($viaCep['bairro'], 0, 100, 'UTF-8');
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Reclamação de origem de "Registrar de novo": só o próprio autor. 404 se não existe; 403 se é de outro. */
+    private function carregarParaCopia($id): Reclamacao
+    {
+        $rec = is_string($id) && ctype_digit($id) ? Reclamacao::find()->with('categoria')->where(['id' => (int) $id])->one() : null;
+        if ($rec === null) {
+            throw new \yii\web\NotFoundHttpException('Reclamação não encontrada.');
+        }
+        if ((int) $rec->cidadao_id !== (int) Yii::$app->user->id) {
+            throw new \yii\web\ForbiddenHttpException('Você só pode copiar reclamações registradas por você.');
+        }
+        return $rec;
+    }
+
+    /** Protocolo da original só para o aviso "Dados copiados da reclamação X"; null se inválida/de outro. */
+    private function protocoloCopiado($id): ?string
+    {
+        if (!is_string($id) || !ctype_digit($id)) {
+            return null;
+        }
+        $rec = Reclamacao::find()->where(['id' => (int) $id, 'cidadao_id' => (int) Yii::$app->user->id])->one();
+        return $rec ? (string) ($rec->protocolo ?: ('#' . $rec->id)) : null;
+    }
+
+    /**
+     * Editar reclamação (só o autor, só enquanto Pendente). GET mostra o formulário; POST salva.
+     * A data de abertura passa a ser agora, o protocolo não muda e o histórico guarda a abertura anterior.
+     */
+    public function actionEditar(int $id)
+    {
+        $this->layout = 'sidebar';
+        $uid = (int) Yii::$app->user->id;
+
+        $rec = Reclamacao::find()->with(['categoria', 'fotos'])->where(['id' => $id])->one();
+        if ($rec === null) {
+            throw new \yii\web\NotFoundHttpException('Reclamação não encontrada.');
+        }
+        if ((int) $rec->cidadao_id !== $uid) {
+            throw new \yii\web\ForbiddenHttpException('Você só pode editar reclamações registradas por você.');
+        }
+        $msgStatus = 'Esta reclamação não está mais pendente e não pode ser editada. Use "Registrar de novo" se o problema continua.';
+        if ($rec->status_rec !== Reclamacao::STATUS_PENDENTE) {
+            Yii::$app->session->setFlash('error', $msgStatus);
+            return $this->redirect(['/site/detalhe', 'id' => $rec->id]);
+        }
+
+        $fotos = $rec->fotos;
+        $old = [
+            'categoria' => $rec->categoria ? (string) $rec->categoria->slug : '',
+            'titulo' => (string) $rec->titulo, 'descricao' => (string) $rec->descricao,
+            'urgencia' => (string) $rec->urgencia, 'cep' => (string) $rec->cep,
+            'cidade' => (string) $rec->cidade, 'uf' => (string) $rec->uf,
+            'bairro' => (string) $rec->bairro, 'endereco' => (string) $rec->endereco,
+        ];
+        $view = static fn(array $o, array $f) => ['old' => $o, 'editando' => $rec, 'fotosExistentes' => $f];
+
+        if (!Yii::$app->request->isPost) {
+            return $this->render('reclamar', $view($old, $fotos));
+        }
+
+        $post = $this->normalizarPostReclamacao(Yii::$app->request->post());
+        // Fotos a remover: só ids que são desta reclamação.
+        $bruto = Yii::$app->request->post('remover_fotos', []);
+        $remover = [];
+        foreach (is_array($bruto) ? $bruto : [] as $rid) {
+            if (is_string($rid) && ctype_digit($rid) && strlen($rid) < 10) {
+                $remover[] = (int) $rid;
+            }
+        }
+        $fotosIds = array_map(static fn($f) => (int) $f->id, $fotos);
+        $remover = array_values(array_intersect(array_unique($remover), $fotosIds));
+
+        $erro = $this->aplicarPostNaReclamacao($rec, $post);
+        if ($erro === null && !$rec->validate()) {
+            $erros = [];
+            foreach ($rec->getErrors() as $msgs) {
+                $erros[] = $msgs[0];
+            }
+            $erro = implode(' ', $erros);
+        }
+        if ($erro !== null) {
+            Yii::$app->session->setFlash('error', $erro);
+            return $this->render('reclamar', $view($post, $fotos));
+        }
+
+        $aberturaAnterior = null;
+        $limiteNovas = 0;
+        $caminhosRemovidos = [];
+        $recusa = null;
+        $transacao = Yii::$app->db->beginTransaction();
+        try {
+            // Confere o status DENTRO da transação: o UPDATE só acontece se ainda for Pendente, do autor
+            // e com a mesma data de abertura lida (barra também edição dupla simultânea). 0 linhas = recusa.
+            $aberturaAnterior = Yii::$app->db->createCommand(
+                'SELECT created_at FROM reclamacao WHERE id = :id AND cidadao_id = :u AND status_rec = :s',
+                [':id' => $id, ':u' => $uid, ':s' => Reclamacao::STATUS_PENDENTE]
+            )->queryScalar();
+            $afetadas = 0;
+            if ($aberturaAnterior !== false && $aberturaAnterior !== null) {
+                $afetadas = Reclamacao::updateAll(
+                    [
+                        'categoria_id' => $rec->categoria_id, 'titulo' => $rec->titulo, 'descricao' => $rec->descricao,
+                        'endereco' => $rec->endereco, 'bairro' => $rec->bairro, 'cep' => $rec->cep,
+                        'cidade' => $rec->cidade, 'uf' => $rec->uf, 'urgencia' => $rec->urgencia,
+                        'created_at' => new \yii\db\Expression('NOW()'),
+                        'updated_at' => new \yii\db\Expression('NOW()'),
+                    ],
+                    ['id' => $id, 'cidadao_id' => $uid, 'status_rec' => Reclamacao::STATUS_PENDENTE, 'created_at' => $aberturaAnterior]
+                );
+            }
+            if ($afetadas !== 1) {
+                $transacao->rollBack();
+                $recusa = 'Não foi possível salvar: o andamento desta reclamação mudou enquanto você editava (ou ela já foi editada em outra aba). Nada foi alterado.';
+            } else {
+                if ($remover) {
+                    $caminhosRemovidos = ReclamacaoFoto::find()->select('caminho')
+                        ->where(['reclamacao_id' => $id, 'id' => $remover])->column();
+                    ReclamacaoFoto::deleteAll(['reclamacao_id' => $id, 'id' => $remover]);
+                }
+                $restantes = (int) ReclamacaoFoto::find()->where(['reclamacao_id' => $id])->count();
+                $limiteNovas = max(0, 5 - $restantes);
+
+                $ts = strtotime((string) $aberturaAnterior);
+                $hist = new ReclamacaoHistorico();
+                $hist->reclamacao_id   = $id;
+                $hist->status_anterior = Reclamacao::STATUS_PENDENTE;
+                $hist->status_novo     = Reclamacao::STATUS_PENDENTE;
+                $hist->observacao      = ReclamacaoHistorico::OBS_EDITADA . ' Abertura original: '
+                    . ($ts ? date('d/m/Y H:i', $ts) : (string) $aberturaAnterior);
+                $hist->gestor          = null; // nunca expõe o nome do autor no histórico público
+                $hist->save(false);
+                $transacao->commit();
+            }
+        } catch (\app\components\DadosInvalidosException $e) {
+            $transacao->rollBack();
+            Yii::$app->session->setFlash('error', $e->getMessage());
+            return $this->render('reclamar', $view($post, $fotos));
+        } catch (\Throwable $e) {
+            $transacao->rollBack();
+            Yii::error('Falha ao editar reclamação: ' . $e->getMessage(), 'reclamar');
+            Yii::$app->session->setFlash('error', 'Não foi possível salvar a edição agora. Seus dados foram mantidos; tente novamente.');
+            return $this->render('reclamar', $view($post, $fotos));
+        }
+
+        if ($recusa !== null) {
+            Yii::$app->session->setFlash('error', $recusa);
+            return $this->redirect(['/site/detalhe', 'id' => $id]);
+        }
+
+        $dir = Yii::getAlias('@webroot') . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'reclamacoes' . DIRECTORY_SEPARATOR;
+        foreach ($caminhosRemovidos as $c) {
+            @unlink($dir . basename((string) $c));
+        }
+        $avisos = $limiteNovas > 0 ? $this->salvarFotos($rec, $limiteNovas)
+            : (\yii\web\UploadedFile::getInstancesByName('fotos') ? ['limite de 5 fotos por reclamação.'] : []);
+        if ($avisos) {
+            Yii::$app->session->setFlash('warning', 'Reclamação editada, mas: ' . implode(' ', $avisos));
+        }
+        Yii::$app->session->setFlash('success', 'Reclamação editada com sucesso. A data de abertura foi atualizada; o protocolo continua o mesmo.');
+        return $this->redirect(['/site/detalhe', 'id' => $id]);
+    }
+
+    /**
+     * Salva as fotos enviadas (até $limite, no máximo 5 no total da reclamação, 10 MB cada, JPG/PNG/WEBP pelo conteúdo real do arquivo).
      * Falha de foto nunca derruba a reclamação: devolve a lista de avisos para o usuário.
      *
      * @return string[]
      */
-    private function salvarFotos(Reclamacao $model): array
+    private function salvarFotos(Reclamacao $model, int $limite = 5): array
     {
         $avisos = [];
         try {
@@ -316,7 +512,7 @@ class SiteController extends Controller
                     $avisos[] = "$nome: arquivo vazio.";
                     continue;
                 }
-                if ($aceitas >= 5) {
+                if ($aceitas >= $limite) {
                     $avisos[] = "$nome: limite de 5 fotos por reclamação.";
                     continue;
                 }
@@ -398,6 +594,14 @@ class SiteController extends Controller
 
         $reclamacoes = $query->orderBy(['id' => SORT_DESC])->limit(100)->all();
 
+        // Quantidade de comentários visíveis por reclamação (se a tabela ainda não existe, a lista segue sem o número).
+        $qtdComentarios = [];
+        try {
+            $qtdComentarios = ReclamacaoComentario::contagemPublica(array_map(static fn($r) => (int) $r->id, $reclamacoes));
+        } catch (\Throwable $e) {
+            Yii::warning('Comentários indisponíveis: ' . $e->getMessage(), 'app');
+        }
+
         // Cidades que já têm reclamações (para o seletor do filtro).
         try {
             $cidadesComReclamacao = (new \yii\db\Query())
@@ -420,6 +624,7 @@ class SiteController extends Controller
             'verEndereco' => $verEndereco,
             'minhas'      => $minhas,
             'reclamacoes' => $reclamacoes,
+            'qtdComentarios' => $qtdComentarios,
             'protocolo'   => $protocolo,
             'cidadaoId'   => $cidadaoId,
             'uf'          => $uf,
@@ -644,12 +849,188 @@ class SiteController extends Controller
             }
         }
 
+        // Comentários (null = tabela ainda não migrada: a seção some, o detalhe segue funcionando)
+        $comentarios = null;
+        try {
+            $pg = Yii::$app->request->get('cpag', '1');
+            $pg = is_string($pg) && ctype_digit($pg) && strlen($pg) < 7 ? (int) $pg : 1;
+            $comentarios = ReclamacaoComentario::listar((int) $reclamacao->id, 'publico', $cidadaoId, $pg);
+            $comentarios['denunciados'] = [];
+            if ($cidadaoId !== null && $comentarios['itens']) {
+                try {
+                    $comentarios['denunciados'] = ComentarioDenuncia::find()->select('comentario_id')
+                        ->where(['cidadao_id' => $cidadaoId, 'comentario_id' => array_map(static fn($c) => (int) $c->id, $comentarios['itens'])])
+                        ->column();
+                } catch (\Throwable $e) {
+                    Yii::warning('Denúncias indisponíveis: ' . $e->getMessage(), 'app');
+                }
+            }
+        } catch (\Throwable $e) {
+            Yii::warning('Comentários indisponíveis: ' . $e->getMessage(), 'app');
+            $comentarios = null;
+        }
+
         return $this->render('detalhe', [
+            'comentarios' => $comentarios,
             'reclamacao'  => $reclamacao,
             'evidencias'  => $evidencias,
             'isOwner'     => $isOwner,
             'nomesGestor' => $nomesGestor,
         ]);
+    }
+
+    // ── Comentários ──────────────────────────────────────────────────────
+
+    private function reclamacaoOu404(int $id): Reclamacao
+    {
+        $rec = Reclamacao::findOne(['id' => $id]);
+        if ($rec === null) {
+            throw new \yii\web\NotFoundHttpException('Reclamação não encontrada.');
+        }
+        return $rec;
+    }
+
+    private function voltarAosComentarios(int $reclamacaoId)
+    {
+        return $this->redirect(['/site/detalhe', 'id' => $reclamacaoId, '#' => 'comentarios']);
+    }
+
+    private function comentariosIndisponiveis(\Throwable $e, int $reclamacaoId)
+    {
+        Yii::error('Falha em comentários: ' . $e->getMessage(), 'comentarios');
+        Yii::$app->session->setFlash('error', 'Não foi possível concluir agora. Tente novamente em instantes.');
+        return $reclamacaoId > 0 ? $this->voltarAosComentarios($reclamacaoId) : $this->redirect(['/site/consultar']);
+    }
+
+    /** Publica um comentário (POST, usuário logado). Aparece na hora, sem aprovação. */
+    public function actionComentar(int $id)
+    {
+        $rec = $this->reclamacaoOu404($id);
+        $uid = (int) Yii::$app->user->id;
+        $flash = Yii::$app->session;
+        $post = Yii::$app->request->post();
+
+        [$texto, $erro] = ReclamacaoComentario::normalizarTexto($post['texto'] ?? null);
+        if ($erro !== null) {
+            $flash->set('comentarioErro', $erro);
+            $flash->set('comentarioTexto', is_string($post['texto'] ?? null) ? mb_substr($post['texto'], 0, 2000, 'UTF-8') : '');
+            return $this->voltarAosComentarios($id);
+        }
+        $parece = ($post['parece_resolvido'] ?? '') === '1' ? 1 : 0;
+
+        // Limite: 10 comentários por hora por usuário e 30 por hora por IP (mesma ordem de grandeza do cadastro).
+        $chaveU = 'comentario_user_' . $uid;
+        $chaveIp = 'comentario_ip_' . Throttle::ip();
+        if (Throttle::bloqueado($chaveU, 10) || Throttle::bloqueado($chaveIp, 30)) {
+            $flash->set('comentarioErro', 'Você enviou muitos comentários em pouco tempo. Aguarde um pouco e tente de novo.');
+            $flash->set('comentarioTexto', $texto);
+            return $this->voltarAosComentarios($id);
+        }
+
+        try {
+            // Evita duplicar o mesmo texto do mesmo usuário na mesma reclamação (duplo clique / reenvio).
+            $repetido = ReclamacaoComentario::find()->where([
+                'reclamacao_id' => $id, 'cidadao_id' => $uid, 'texto' => $texto,
+            ])->exists();
+            if ($repetido) {
+                $flash->set('comentarioErro', 'Você já enviou esse mesmo comentário.');
+                return $this->voltarAosComentarios($id);
+            }
+            $c = new ReclamacaoComentario();
+            $c->reclamacao_id = (int) $rec->id;
+            $c->cidadao_id = $uid;
+            $c->texto = $texto;
+            $c->parece_resolvido = $parece;
+            $c->oculto = 0;
+            $c->save(false);
+        } catch (\Throwable $e) {
+            return $this->comentariosIndisponiveis($e, $id);
+        }
+        Throttle::registrar($chaveU, 3600);
+        Throttle::registrar($chaveIp, 3600);
+        $flash->setFlash('success', 'Comentário publicado.');
+        return $this->voltarAosComentarios($id);
+    }
+
+    /** O autor do comentário apaga o próprio (apaga de verdade, com as denúncias). */
+    public function actionComentarioApagar(int $id)
+    {
+        $uid = (int) Yii::$app->user->id;
+        try {
+            $c = ReclamacaoComentario::findOne(['id' => $id]);
+        } catch (\Throwable $e) {
+            return $this->comentariosIndisponiveis($e, 0);
+        }
+        if ($c === null) {
+            throw new \yii\web\NotFoundHttpException('Comentário não encontrado.');
+        }
+        if ((int) $c->cidadao_id !== $uid) {
+            throw new \yii\web\ForbiddenHttpException('Você só pode apagar os seus próprios comentários.');
+        }
+        $recId = (int) $c->reclamacao_id;
+        try {
+            $t = Yii::$app->db->beginTransaction();
+            ComentarioDenuncia::deleteAll(['comentario_id' => $id]);
+            ReclamacaoComentario::deleteAll(['id' => $id, 'cidadao_id' => $uid]);
+            $t->commit();
+        } catch (\Throwable $e) {
+            if (isset($t) && $t->getIsActive()) {
+                $t->rollBack();
+            }
+            return $this->comentariosIndisponiveis($e, $recId);
+        }
+        Yii::$app->session->setFlash('success', 'Comentário apagado.');
+        return $this->voltarAosComentarios($recId);
+    }
+
+    /** Denuncia o comentário de outra pessoa (uma vez por usuário). A gestão vê a contagem. */
+    public function actionComentarioDenunciar(int $id)
+    {
+        $uid = (int) Yii::$app->user->id;
+        try {
+            $c = ReclamacaoComentario::findOne(['id' => $id]);
+        } catch (\Throwable $e) {
+            return $this->comentariosIndisponiveis($e, 0);
+        }
+        if ($c === null) {
+            throw new \yii\web\NotFoundHttpException('Comentário não encontrado.');
+        }
+        $recId = (int) $c->reclamacao_id;
+        if ((int) $c->cidadao_id === $uid) {
+            Yii::$app->session->setFlash('error', 'Você não pode denunciar o seu próprio comentário.');
+            return $this->voltarAosComentarios($recId);
+        }
+        if ((int) $c->oculto === 1) {
+            throw new \yii\web\NotFoundHttpException('Comentário não encontrado.');
+        }
+        $chave = 'denuncia_user_' . $uid;
+        if (Throttle::bloqueado($chave, 30)) {
+            Yii::$app->session->setFlash('error', 'Muitas denúncias em pouco tempo. Tente novamente mais tarde.');
+            return $this->voltarAosComentarios($recId);
+        }
+        try {
+            if (!ComentarioDenuncia::find()->where(['comentario_id' => $id, 'cidadao_id' => $uid])->exists()) {
+                $d = new ComentarioDenuncia();
+                $d->comentario_id = $id;
+                $d->cidadao_id = $uid;
+                try {
+                    $d->save(false);
+                } catch (\yii\db\IntegrityException $e) {
+                    // Só duplicata (denúncia simultânea do mesmo usuário) é ignorada; outras violações (FK) propagam.
+                    $info = $e->errorInfo ?? [];
+                    $dup = ($info[0] ?? null) === '23000'
+                        && ((int) ($info[1] ?? 0) === 1062 || stripos($e->getMessage(), 'UNIQUE constraint') !== false);
+                    if (!$dup) {
+                        throw $e;
+                    }
+                }
+                Throttle::registrar($chave, 3600);
+            }
+        } catch (\Throwable $e) {
+            return $this->comentariosIndisponiveis($e, $recId);
+        }
+        Yii::$app->session->setFlash('success', 'Denúncia enviada. A gestão vai analisar o comentário.');
+        return $this->voltarAosComentarios($recId);
     }
 
     /**

@@ -3,6 +3,7 @@
 /** @var yii\web\View $this */
 /** @var app\models\Reclamacao $reclamacao */
 /** @var app\models\ReclamacaoEvidencia[] $evidencias */
+/** @var array|null $comentarios */
 
 use app\models\Reclamacao;
 use yii\bootstrap5\Html;
@@ -48,9 +49,16 @@ $historico = $reclamacao->historico;
             Protocolo: <strong style="font-family:monospace;"><?= Html::encode($reclamacao->protocolo ?? '#' . $reclamacao->id) ?></strong>
         </p>
     </div>
-    <span class="status-badge <?= Html::encode($sc['badge']) ?>" style="font-size:.85rem;padding:.4em 1em;">
-        <?= Html::encode($sc['label']) ?>
-    </span>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <?php if (!empty($comentarios) && (int) $comentarios['sugere'] > 0): ?>
+        <a href="#comentarios" class="badge text-decoration-none" style="background:#e8f5e9;color:#2e7d32;font-size:.8rem;">
+            <i class="bi bi-check-circle me-1"></i><?= (int) $comentarios['sugere'] ?> comentário(s) sugerem resolvido
+        </a>
+        <?php endif ?>
+        <span class="status-badge <?= Html::encode($sc['badge']) ?>" style="font-size:.85rem;padding:.4em 1em;">
+            <?= Html::encode($sc['label']) ?>
+        </span>
+    </div>
 </div>
 
 <!-- Linha principal: dados + formulário -->
@@ -324,4 +332,8 @@ $historico = $reclamacao->historico;
         <?php endforeach ?>
     </div>
 </div>
+<?php endif ?>
+
+<?php if (!empty($comentarios)): ?>
+<?= $this->render('_comentarios', ['reclamacao' => $reclamacao, 'comentarios' => $comentarios]) ?>
 <?php endif ?>

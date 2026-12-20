@@ -55,6 +55,47 @@ function migrar(PDO $pdo, string $banco): void
     if (!$temIndice('reclamacao', 'idx_reclamacao_cidade')) {
         $executa('CREATE INDEX idx_reclamacao_cidade ON reclamacao (uf, cidade)', 'índice idx_reclamacao_cidade criado');
     }
+
+    // 006: comentários (cada tabela em um passo próprio; falha em uma não derruba o start nem a outra)
+    $ddl = [
+        'reclamacao_comentario' => 'CREATE TABLE IF NOT EXISTS reclamacao_comentario (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            reclamacao_id INT UNSIGNED NOT NULL,
+            cidadao_id INT UNSIGNED NOT NULL,
+            texto VARCHAR(500) NOT NULL,
+            parece_resolvido TINYINT(1) NOT NULL DEFAULT 0,
+            oculto TINYINT(1) NOT NULL DEFAULT 0,
+            oculto_por INT UNSIGNED DEFAULT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_coment_rec (reclamacao_id, oculto, id),
+            KEY idx_coment_cidadao (cidadao_id),
+            CONSTRAINT fk_coment_rec FOREIGN KEY (reclamacao_id) REFERENCES reclamacao(id) ON DELETE CASCADE,
+            CONSTRAINT fk_coment_cidadao FOREIGN KEY (cidadao_id) REFERENCES cidadao(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+        'comentario_denuncia' => 'CREATE TABLE IF NOT EXISTS comentario_denuncia (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            comentario_id INT UNSIGNED NOT NULL,
+            cidadao_id INT UNSIGNED NOT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_denuncia_coment_cidadao (comentario_id, cidadao_id),
+            KEY idx_denuncia_cidadao (cidadao_id),
+            CONSTRAINT fk_denuncia_coment FOREIGN KEY (comentario_id) REFERENCES reclamacao_comentario(id) ON DELETE CASCADE,
+            CONSTRAINT fk_denuncia_cidadao FOREIGN KEY (cidadao_id) REFERENCES cidadao(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+    ];
+    foreach ($ddl as $tabela => $sql) {
+        try {
+            $existe = $pdo->query("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = '$tabela'")->fetchColumn();
+            if (!$existe) {
+                $pdo->exec($sql);
+                echo "init_db: tabela $tabela criada.\n";
+            }
+        } catch (Throwable $e) {
+            fwrite(STDERR, "init_db: FALHA em '$tabela': " . $e->getMessage() . "\n");
+        }
+    }
 }
 
 $existe = $pdo->query("SHOW TABLES LIKE 'cidadao'")->fetchColumn();

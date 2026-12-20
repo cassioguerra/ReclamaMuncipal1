@@ -9,6 +9,7 @@
 /** @var bool $minhas */
 /** @var string $cidade */
 /** @var array $cidadesComReclamacao */
+/** @var array $qtdComentarios reclamacao_id => quantidade de comentários */
 
 use app\models\Reclamacao;
 use yii\bootstrap5\Html;
@@ -158,6 +159,10 @@ $wrapClose = $isPublic ? '</div>' : '';
                                 <?php endif ?>
                             </h5>
                             <span class="reclamacao-categoria"><?= $catNome ?></span>
+                            <?php $nCom = (int) ($qtdComentarios[(int) $rec->id] ?? 0); ?>
+                            <?php if ($nCom > 0): ?>
+                            <span class="text-muted small ms-2"><i class="bi bi-chat-dots me-1"></i><?= $nCom ?> comentário<?= $nCom > 1 ? 's' : '' ?></span>
+                            <?php endif ?>
                             <?php
                                 $mostraRua = $verEndereco || ($cidadaoId !== null && (int) $rec->cidadao_id === $cidadaoId);
                             ?>
@@ -183,6 +188,13 @@ $wrapClose = $isPublic ? '</div>' : '';
                             <small class="<?= $urgClass ?>">
                                 <i class="bi bi-exclamation-circle me-1"></i><?= Html::encode($urgLabel) ?>
                             </small>
+                            <?php if ($cidadaoId !== null && (int) $rec->cidadao_id === $cidadaoId): ?>
+                                <?php if ($rec->status_rec === Reclamacao::STATUS_PENDENTE): ?>
+                                <?= Html::a('<i class="bi bi-pencil-square me-1"></i>Editar', Url::to(['/site/editar', 'id' => $rec->id]), ['class' => 'btn btn-sm btn-outline-secondary']) ?>
+                                <?php else: ?>
+                                <?= Html::a('<i class="bi bi-arrow-repeat me-1"></i>Registrar de novo', Url::to(['/site/reclamar', 'copiar' => $rec->id]), ['class' => 'btn btn-sm btn-outline-secondary']) ?>
+                                <?php endif ?>
+                            <?php endif ?>
                             <?= Html::a(
                                 '<i class="bi bi-eye me-1"></i>Ver detalhes',
                                 Url::to(['/site/detalhe', 'id' => $rec->id]),

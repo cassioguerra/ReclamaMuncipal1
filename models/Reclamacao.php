@@ -190,6 +190,17 @@ class Reclamacao extends OracleActiveRecord
                     ->orderBy(['created_at' => SORT_ASC]);
     }
 
+    /** Data/hora da última edição pelo autor (do histórico), ou null se nunca foi editada. */
+    public function getEditadaEm(): ?string
+    {
+        foreach ($this->historico as $h) { // já vem do mais recente para o mais antigo
+            if ($h->isEdicaoAutor()) {
+                return (string) $h->created_at;
+            }
+        }
+        return null;
+    }
+
     // -- Geração de protocolo (substituiu trigger Oracle) -----------
 
     public function beforeSave($insert): bool

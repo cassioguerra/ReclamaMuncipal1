@@ -16,6 +16,8 @@ use yii\data\ActiveDataProvider;
 use app\models\Reclamacao;
 use app\models\ReclamacaoHistorico;
 use app\models\ReclamacaoEvidencia;
+use app\models\ReclamacaoComentario;
+use app\models\ComentarioDenuncia;
 use yii\bootstrap5\Html;
 
 class GestaoController extends Controller
@@ -36,6 +38,8 @@ class GestaoController extends Controller
                 'class'   => VerbFilter::class,
                 'actions' => [
                     'atualizar' => ['POST'],
+                    'comentario-ocultar' => ['POST'],
+                    'comentario-excluir' => ['POST'],
                 ],
             ],
         ];
@@ -100,7 +104,19 @@ class GestaoController extends Controller
             'resolvidas'=> (int) Reclamacao::find()->where(['status_rec' => Reclamacao::STATUS_RESOLVIDA])->count(),
         ];
 
+        // Destaques de comentários por reclamação da página (tabelas ausentes: segue sem o destaque).
+        $destaques = ['sugere' => [], 'denunciados' => [], 'comentarios' => []];
+        $ids = array_map(static fn($m) => (int) $m->id, $provider->getModels());
+        foreach (['comentarios' => 'contagemPublica', 'sugere' => 'contagemSugereResolvido', 'denunciados' => 'contagemDenunciados'] as $chave => $metodo) {
+            try {
+                $destaques[$chave] = ReclamacaoComentario::$metodo($ids);
+            } catch (\Throwable $e) {
+                Yii::warning("Destaque '$chave' indisponível: " . $e->getMessage(), 'gestao');
+            }
+        }
+
         return $this->render('index', [
+            'destaques'    => $destaques,
             'provider'     => $provider,
             'statusFiltro' => $statusFiltro,
             'cidadeFiltro' => $cidadeFiltro,
@@ -130,7 +146,38 @@ class GestaoController extends Controller
             // tabela RECLAMACAO_EVIDENCIA ainda não existe (migration pendente)
         }
 
+        $comentarios = null;
+        try {
+            $pg = Yii::$app->request->get('cpag', '1');
+            $pg = is_string($pg) && ctype_digit($pg) && strlen($pg) < 7 ? (int) $pg : 1;
+            $comentarios = ReclamacaoComentario::listar((int) $reclamacao->id, 'gestao', null, $pg);
+            $ids = array_map(static fn($c) => (int) $c->id, $comentarios['itens']);
+            $comentarios['denuncias'] = [];
+            $comentarios['sugere'] = 0;
+            if ($ids) {
+                try {
+                    $rows = (new \yii\db\Query())->select(['comentario_id', 'n' => 'COUNT(*)'])
+                        ->from(ComentarioDenuncia::tableName())->where(['comentario_id' => $ids])
+                        ->groupBy('comentario_id')->all();
+                    foreach ($rows as $r) {
+                        $comentarios['denuncias'][(int) $r['comentario_id']] = (int) $r['n'];
+                    }
+                } catch (\Throwable $e) {
+                    Yii::warning('Denúncias indisponíveis: ' . $e->getMessage(), 'gestao');
+                }
+            }
+            try {
+                $comentarios['sugere'] = ReclamacaoComentario::contagemSugereResolvido([(int) $reclamacao->id])[(int) $reclamacao->id] ?? 0;
+            } catch (\Throwable $e) {
+                Yii::warning('Selo sugere indisponível: ' . $e->getMessage(), 'gestao');
+            }
+        } catch (\Throwable $e) {
+            Yii::warning('Comentários indisponíveis: ' . $e->getMessage(), 'gestao');
+            $comentarios = null;
+        }
+
         return $this->render('visualizar', [
+            'comentarios' => $comentarios,
             'reclamacao' => $reclamacao,
             'evidencias' => $evidencias,
         ]);
@@ -227,6 +274,84 @@ class GestaoController extends Controller
         }
 
         return $this->redirect(['/gestao/visualizar', 'id' => $id]);
+    }
+
+    /** Oculta ou reexibe um comentário (POST ocultar='1'|'0'). Só gestor. Reexibir limpa as denúncias. */
+    public function actionComentarioOcultar(int $id): Response
+    {
+        $this->checkGestor();
+        $bruto = Yii::$app->request->post('ocultar');
+        if ($bruto !== '0' && $bruto !== '1') {
+            throw new \yii\web\BadRequestHttpException('Requisição inválida.');
+        }
+        $ocultar = $bruto === '1';
+        $c = $this->comentarioOuNull($id);
+        if ($c === false) {
+            return $this->redirect(['/gestao/index']);
+        }
+        if ($c === null) {
+            throw new NotFoundHttpException('Comentário não encontrado.');
+        }
+        $recId = (int) $c->reclamacao_id;
+        try {
+            $t = Yii::$app->db->beginTransaction();
+            ReclamacaoComentario::updateAll(
+                ['oculto' => $ocultar ? 1 : 0, 'oculto_por' => $ocultar ? (int) Yii::$app->user->id : null],
+                ['id' => $id]
+            );
+            if (!$ocultar) {
+                ComentarioDenuncia::deleteAll(['comentario_id' => $id]);
+            }
+            $t->commit();
+            Yii::$app->session->setFlash('success', $ocultar ? 'Comentário ocultado do público.' : 'Comentário exibido novamente.');
+        } catch (\Throwable $e) {
+            if (isset($t) && $t->getIsActive()) {
+                $t->rollBack();
+            }
+            Yii::error('Falha ao moderar comentário: ' . $e->getMessage(), 'gestao');
+            Yii::$app->session->setFlash('error', 'Não foi possível concluir agora. Tente novamente.');
+        }
+        return $this->redirect(['/gestao/visualizar', 'id' => $recId, '#' => 'comentarios']);
+    }
+
+    /** Exclui de verdade um comentário e suas denúncias (remoção de dado pessoal de terceiro). Só gestor. */
+    public function actionComentarioExcluir(int $id): Response
+    {
+        $this->checkGestor();
+        $c = $this->comentarioOuNull($id);
+        if ($c === false) {
+            return $this->redirect(['/gestao/index']);
+        }
+        if ($c === null) {
+            throw new NotFoundHttpException('Comentário não encontrado.');
+        }
+        $recId = (int) $c->reclamacao_id;
+        try {
+            $t = Yii::$app->db->beginTransaction();
+            ComentarioDenuncia::deleteAll(['comentario_id' => $id]);
+            ReclamacaoComentario::deleteAll(['id' => $id]);
+            $t->commit();
+            Yii::$app->session->setFlash('success', 'Comentário excluído definitivamente.');
+        } catch (\Throwable $e) {
+            if (isset($t) && $t->getIsActive()) {
+                $t->rollBack();
+            }
+            Yii::error('Falha ao excluir comentário: ' . $e->getMessage(), 'gestao');
+            Yii::$app->session->setFlash('error', 'Não foi possível concluir agora. Tente novamente.');
+        }
+        return $this->redirect(['/gestao/visualizar', 'id' => $recId, '#' => 'comentarios']);
+    }
+
+    /** Busca o comentário: model, null (não existe) ou false (tabela indisponível, com flash de erro). */
+    private function comentarioOuNull(int $id)
+    {
+        try {
+            return ReclamacaoComentario::findOne(['id' => $id]);
+        } catch (\Throwable $e) {
+            Yii::error('Comentários indisponíveis: ' . $e->getMessage(), 'gestao');
+            Yii::$app->session->setFlash('error', 'Comentários indisponíveis no momento. Tente novamente mais tarde.');
+            return false;
+        }
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────

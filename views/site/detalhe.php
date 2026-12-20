@@ -5,6 +5,7 @@
 /** @var app\models\ReclamacaoEvidencia[] $evidencias */
 /** @var bool $isOwner */
 /** @var array $nomesGestor username => nome do gestor */
+/** @var array|null $comentarios */
 
 use app\models\Reclamacao;
 use yii\bootstrap5\Html;
@@ -41,6 +42,7 @@ $urgColors = [
 ];
 $uc = $urgColors[$reclamacao->urgencia] ?? $urgColors[Reclamacao::URGENCIA_BAIXA];
 
+$editadaEm = (!Yii::$app->user->isGuest && ($isOwner || Yii::$app->user->identity->isGestor())) ? $reclamacao->getEditadaEm() : null;
 $fotos     = $reclamacao->fotos;
 $historico = $reclamacao->historico;
 $hasValorGasto = in_array('valor_gasto', $reclamacao->attributes(), true)
@@ -48,6 +50,15 @@ $hasValorGasto = in_array('valor_gasto', $reclamacao->attributes(), true)
 ?>
 
 <?= $wrapOpen ?>
+<?php if ($isOwner): ?>
+<div class="mb-3">
+    <?php if ($reclamacao->status_rec === Reclamacao::STATUS_PENDENTE): ?>
+    <?= Html::a('<i class="bi bi-pencil-square me-1"></i>Editar', ['/site/editar', 'id' => $reclamacao->id], ['class' => 'btn btn-sm btn-outline-success']) ?>
+    <?php else: ?>
+    <?= Html::a('<i class="bi bi-arrow-repeat me-1"></i>Registrar de novo', ['/site/reclamar', 'copiar' => $reclamacao->id], ['class' => 'btn btn-sm btn-outline-success']) ?>
+    <?php endif ?>
+</div>
+<?php endif ?>
 <?php if (!Yii::$app->user->isGuest && Yii::$app->user->identity->isGestor()): ?>
 <div class="mb-3">
     <?= Html::a('<i class="bi bi-gear-fill me-1"></i>Gerenciar esta reclamação', ['/gestao/visualizar', 'id' => $reclamacao->id], ['class' => 'btn btn-sm btn-success']) ?>
@@ -150,6 +161,16 @@ $bStyle = $bannerStyle[$reclamacao->status_rec] ?? $bannerStyle[Reclamacao::STAT
                             </div>
                         </div>
                     </div>
+                    <?php if ($editadaEm): ?>
+                    <div class="col-sm-6">
+                        <div class="rounded p-2" style="background:#fff8e1;">
+                            <div class="text-muted" style="font-size:.68rem;text-transform:uppercase;letter-spacing:.5px;">Edição</div>
+                            <div class="fw-semibold small mt-1">
+                                <i class="bi bi-pencil-square me-1" style="color:#b45309;"></i>Editada em <?= date('d/m', strtotime($editadaEm)) ?>
+                            </div>
+                        </div>
+                    </div>
+                    <?php endif ?>
                     <?php if ($hasValorGasto): ?>
                     <div class="col-sm-6">
                         <div class="rounded p-2" style="background:#e8f5ec;">
@@ -334,6 +355,10 @@ $bStyle = $bannerStyle[$reclamacao->status_rec] ?? $bannerStyle[Reclamacao::STAT
         </p>
     </div>
 </div>
+<?php endif ?>
+
+<?php if (!empty($comentarios)): ?>
+<?= $this->render('_comentarios', ['reclamacao' => $reclamacao, 'comentarios' => $comentarios]) ?>
 <?php endif ?>
 
 <?= $wrapClose ?>

@@ -5,6 +5,7 @@
 /** @var string|null $statusFiltro */
 /** @var string $cidadeFiltro */
 /** @var array $totais */
+/** @var array $destaques */
 
 use app\models\Reclamacao;
 use yii\bootstrap5\Html;
@@ -150,6 +151,16 @@ $this->title = 'Gestão de Reclamações';
                              title="<?= Html::encode($r->titulo) ?>">
                             <?= Html::encode($r->titulo) ?>
                         </div>
+                        <?php
+                            $nSug = (int) ($destaques['sugere'][(int) $r->id] ?? 0);
+                            $nDen = (int) ($destaques['denunciados'][(int) $r->id] ?? 0);
+                        ?>
+                        <?php if ($nSug > 0): ?>
+                        <span class="badge" style="background:#e8f5e9;color:#2e7d32;font-size:.65rem;"><i class="bi bi-check-circle me-1"></i><?= $nSug ?> sugere<?= $nSug > 1 ? 'm' : '' ?> resolvido</span>
+                        <?php endif ?>
+                        <?php if ($nDen > 0): ?>
+                        <span class="badge bg-danger" style="font-size:.65rem;"><i class="bi bi-flag-fill me-1"></i><?= $nDen ?> denunciado<?= $nDen > 1 ? 's' : '' ?></span>
+                        <?php endif ?>
                     </td>
                     <td class="text-muted small"><?= Html::encode($r->getCidadeUf() ?: '—') ?></td>
                     <td class="text-muted small">

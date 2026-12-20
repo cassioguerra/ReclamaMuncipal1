@@ -2,17 +2,38 @@
 
 /** @var yii\web\View $this */
 /** @var array $old valores digitados antes de um erro (para não perder o texto) */
+/** @var app\models\Reclamacao|null $editando reclamação em edição (modo editar) */
+/** @var app\models\ReclamacaoFoto[]|null $fotosExistentes fotos já salvas (modo editar) */
+/** @var string|null $copiadaDe protocolo da reclamação copiada ("Registrar de novo") */
 
 use yii\bootstrap5\Html;
 use yii\helpers\Url;
 
-$this->title = 'Registrar Reclamação';
+$editando        = $editando ?? null;
+$fotosExistentes = $fotosExistentes ?? [];
+$copiadaDe       = $copiadaDe ?? null;
+$this->title = $editando ? 'Editar Reclamação' : 'Registrar Reclamação';
 $this->params['breadcrumbs'][] = $this->title;
 
 $usuario = Yii::$app->user->identity;
 $old = isset($old) && is_array($old) ? $old : [];
 $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (string) $old[$k] : '';
 ?>
+
+        <?php if ($editando): ?>
+        <div class="alert alert-warning">
+            <i class="bi bi-pencil-square me-1"></i>
+            Editando a reclamação <strong><?= Html::encode((string) ($editando->protocolo ?: ('#' . $editando->id))) ?></strong>.
+            Ao salvar, a data de abertura passa a ser agora (a original fica no histórico) e o protocolo continua o mesmo.
+            A edição só é possível enquanto a reclamação estiver Pendente.
+        </div>
+        <?php elseif ($copiadaDe): ?>
+        <div class="alert alert-info">
+            <i class="bi bi-files me-1"></i>
+            Dados copiados da reclamação <strong><?= Html::encode($copiadaDe) ?></strong>; confira antes de enviar.
+            As fotos não são copiadas e um novo protocolo será gerado.
+        </div>
+        <?php endif ?>
 
         <!-- Banner do usuário logado -->
         <div class="usuario-banner mb-4">
@@ -38,9 +59,12 @@ $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (s
 
                     <form id="form-reclamacao"
                           method="post"
-                          action="<?= Url::to(['/site/reclamar']) ?>"
+                          action="<?= $editando ? Url::to(['/site/editar', 'id' => $editando->id]) : Url::to(['/site/reclamar']) ?>"
                           enctype="multipart/form-data" class="mt-3">
                         <?= Html::hiddenInput(Yii::$app->request->csrfParam, Yii::$app->request->csrfToken) ?>
+                        <?php if ($copiadaDe && !$editando && $v('copiar') !== ''): ?>
+                        <?= Html::hiddenInput('copiar', $v('copiar')) ?>
+                        <?php endif ?>
 
                         <!-- Categoria -->
                         <div class="mb-4">
@@ -172,8 +196,22 @@ $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (s
                         <div class="mb-4">
                             <label class="form-label fw-semibold">
                                 <i class="bi bi-images me-1"></i>Fotos do Problema
-                                <span class="text-muted fw-normal"> — opcional, até 5 imagens</span>
+                                <span class="text-muted fw-normal"> — opcional, até 5 imagens<?= $fotosExistentes ? ' no total' : '' ?></span>
                             </label>
+                            <?php if ($fotosExistentes): ?>
+                            <div class="mb-2">
+                                <p class="small text-muted mb-1">Fotos atuais — marque para remover ao salvar:</p>
+                                <div class="d-flex flex-wrap gap-3">
+                                    <?php foreach ($fotosExistentes as $f): ?>
+                                    <label class="text-center small">
+                                        <img src="<?= Html::encode(Yii::getAlias('@web') . '/uploads/reclamacoes/' . basename((string) $f->caminho)) ?>"
+                                             alt="Foto atual" style="width:80px;height:80px;object-fit:cover;border-radius:8px;border:2px solid #e2e8f0;display:block;">
+                                        <input type="checkbox" class="foto-remover" name="remover_fotos[]" value="<?= (int) $f->id ?>"> Remover
+                                    </label>
+                                    <?php endforeach ?>
+                                </div>
+                            </div>
+                            <?php endif ?>
                             <div class="upload-area" id="upload-area" role="button" tabindex="0"
                                  aria-label="Clique ou arraste fotos aqui">
                                 <i class="bi bi-cloud-arrow-up upload-icone"></i>
@@ -193,11 +231,11 @@ $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (s
                         <div class="d-flex gap-3 mt-4">
                             <?= Html::a(
                                 '<i class="bi bi-arrow-left me-2"></i>Cancelar',
-                                Url::to(['/site/index']),
+                                $editando ? Url::to(['/site/detalhe', 'id' => $editando->id]) : Url::to(['/site/index']),
                                 ['class' => 'btn btn-verde-outline']
                             ) ?>
                             <button type="submit" class="btn btn-verde-principal flex-grow-1">
-                                <i class="bi bi-send-fill me-2"></i>Enviar Reclamação
+                                <i class="bi bi-send-fill me-2"></i><?= $editando ? 'Salvar alterações' : 'Enviar Reclamação' ?>
                             </button>
                         </div>
 
@@ -272,10 +310,11 @@ $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (s
         if (grandes.length) {
             alert('Fotos maiores que 10 MB não serão enviadas: ' + grandes.map(function (f) { return f.name; }).join(', '));
         }
-        if (lista.length > 5) {
-            alert('Só as 5 primeiras fotos serão enviadas.');
+        var maxNovas = Math.max(0, 5 - document.querySelectorAll('.foto-remover:not(:checked)').length);
+        if (lista.length > maxNovas) {
+            alert('Limite de 5 fotos no total: só as primeiras ' + maxNovas + ' serão enviadas.');
         }
-        var validas = lista.filter(function (f) { return f.size <= MAX_FOTO; }).slice(0, 5);
+        var validas = lista.filter(function (f) { return f.size <= MAX_FOTO; }).slice(0, maxNovas);
         try {
             // O que não vale não é enviado: evita um envio enorme recusado pelo servidor.
             var dt = new DataTransfer();
