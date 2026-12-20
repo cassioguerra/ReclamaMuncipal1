@@ -218,7 +218,7 @@ $this->registerMetaTag(['name' => 'viewport', 'content' => 'width=device-width, 
 
         <a href="<?= Url::to(['/site/consultar']) ?>"
            class="sb-link <?= Yii::$app->controller->action->id === 'consultar' ? 'active' : '' ?>">
-            <i class="bi bi-search"></i> Minhas Reclamações
+            <i class="bi bi-search"></i> Acompanhar Reclamações
         </a>
 
         <div class="sb-section-title">Conta</div>
@@ -226,6 +226,11 @@ $this->registerMetaTag(['name' => 'viewport', 'content' => 'width=device-width, 
         <a href="<?= Url::to(['/site/perfil']) ?>"
            class="sb-link <?= Yii::$app->controller->action->id === 'perfil' ? 'active' : '' ?>">
             <i class="bi bi-person-circle"></i> Meu Perfil
+        </a>
+
+        <a href="<?= Url::to(['/site/alterar-senha']) ?>"
+           class="sb-link <?= Yii::$app->controller->action->id === 'alterar-senha' ? 'active' : '' ?>">
+            <i class="bi bi-key"></i> Alterar Senha
         </a>
 
         <div class="sb-section-title">Site</div>

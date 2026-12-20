@@ -13,6 +13,10 @@ $config = [
     ],
     'components' => [
         'request' => [
+            // O Apache recebe o tráfego por um proxy local (Render): confia no cabeçalho
+            // X-Forwarded-For só quando a conexão vem desse proxy, para obter o IP real do cliente.
+            'trustedHosts' => ['127.0.0.1', '::1'],
+            'ipHeaders'    => ['X-Forwarded-For'],
             // Defina COOKIE_VALIDATION_KEY no servidor (string aleatória longa). Nunca versione a chave real.
             'cookieValidationKey' => getenv('COOKIE_VALIDATION_KEY') ?: (YII_ENV_PROD
                 ? (function () { throw new \yii\base\InvalidConfigException('Defina a variável de ambiente COOKIE_VALIDATION_KEY.'); })()

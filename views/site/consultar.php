@@ -110,7 +110,11 @@ $wrapClose = $isPublic ? '</div>' : '';
                             <span class="reclamacao-data"><?= Html::encode($dataFmt) ?></span>
                         </div>
                         <div class="reclamacao-info">
-                            <h5 class="reclamacao-titulo"><?= Html::encode($rec->titulo) ?></h5>
+                            <h5 class="reclamacao-titulo"><?= Html::encode($rec->titulo) ?>
+                                <?php if ($cidadaoId !== null && (int) $rec->cidadao_id === $cidadaoId): ?>
+                                <span class="badge bg-verde-suave text-verde ms-1" style="font-size:.65rem">Sua</span>
+                                <?php endif ?>
+                            </h5>
                             <span class="reclamacao-categoria"><?= $catNome ?></span>
                             <?php if (!empty($rec->bairro) || !empty($rec->endereco)): ?>
                             <span class="text-muted small ms-2">

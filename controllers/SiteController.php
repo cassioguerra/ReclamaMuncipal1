@@ -14,6 +14,10 @@ use app\models\Categoria;
 use app\models\ReclamacaoFoto;
 use app\models\ReclamacaoEvidencia;
 use app\models\Blog;
+use app\models\AlterarSenhaForm;
+use app\models\RedefinirSenhaForm;
+use app\components\Throttle;
+use app\components\Mailer;
 use yii\helpers\Html;
 
 class SiteController extends Controller
@@ -26,10 +30,10 @@ class SiteController extends Controller
         return [
             'access' => [
                 'class' => AccessControl::class,
-                'only' => ['logout', 'reclamar', 'perfil', 'dashboard'],
+                'only' => ['logout', 'reclamar', 'perfil', 'dashboard', 'alterar-senha'],
                 'rules' => [
                     [
-                        'actions' => ['logout', 'reclamar', 'perfil', 'dashboard'],
+                        'actions' => ['logout', 'reclamar', 'perfil', 'dashboard', 'alterar-senha'],
                         'allow' => true,
                         'roles' => ['@'],
                     ],
@@ -269,7 +273,8 @@ class SiteController extends Controller
     {
         $this->layout = Yii::$app->user->isGuest ? 'main' : 'sidebar';
 
-        $protocolo = trim((string) Yii::$app->request->get('protocolo', ''));
+        $bruto     = Yii::$app->request->get('protocolo', '');
+        $protocolo = is_string($bruto) ? trim($bruto) : '';
         $cidadaoId = Yii::$app->user->isGuest ? null : (int) Yii::$app->user->id;
 
         $query = Reclamacao::find()->with(['categoria']);
@@ -331,7 +336,15 @@ class SiteController extends Controller
         $model->scenario = 'cadastro';
 
         if ($model->load(Yii::$app->request->post())) {
-            $model->setPassword($model->senha);
+            // Limite de cadastros por IP (evita contas falsas em massa): 10 envios por hora.
+            $chaveCadastro = 'registrar_ip_' . Throttle::ip();
+            if (Throttle::bloqueado($chaveCadastro, 10)) {
+                $model->addError('email', 'Muitas tentativas de cadastro. Tente novamente mais tarde.');
+                return $this->render('registrar', ['model' => $model]);
+            }
+            Throttle::registrar($chaveCadastro, 3600);
+
+            $model->setPassword(is_string($model->senha) ? $model->senha : '');
             $model->generateAuthKey();
             $model->ativo = 1;
 
@@ -346,6 +359,104 @@ class SiteController extends Controller
         return $this->render('registrar', [
             'model' => $model,
         ]);
+    }
+
+    /**
+     * Troca de senha do usuário logado.
+     */
+    public function actionAlterarSenha()
+    {
+        $this->layout = 'sidebar';
+        $model = new AlterarSenhaForm();
+
+        if ($model->load(Yii::$app->request->post()) && $model->salvar()) {
+            Yii::$app->session->setFlash('success', 'Senha alterada com sucesso.');
+            return $this->redirect(['/site/perfil']);
+        }
+        $model->atual = $model->nova = $model->confirmar = '';
+
+        return $this->render('alterar-senha', ['model' => $model]);
+    }
+
+    /**
+     * Pede o link de recuperação de senha por e-mail.
+     * A resposta é sempre a mesma, exista ou não o e-mail (não revela quem tem conta).
+     */
+    public function actionEsqueciSenha()
+    {
+        $enviado = false;
+        $erro = null;
+
+        if (Yii::$app->request->isPost) {
+            $postEmail = Yii::$app->request->post('email', '');
+            $email = is_string($postEmail) ? trim($postEmail) : '';
+            $inicio = microtime(true);
+            $chaveIp = 'esqueci_ip_' . Throttle::ip();
+            $chaveEmail = 'esqueci_email_' . mb_strtolower($email);
+
+            if (!Mailer::configurado()) {
+                $erro = 'A recuperação por e-mail ainda não está ativada neste ambiente. Fale com o administrador.';
+            } elseif (!(new \yii\validators\EmailValidator())->validate($email)) {
+                $erro = 'Informe um e-mail válido.';
+            } elseif (Throttle::bloqueado($chaveIp, 5) || Throttle::bloqueado($chaveEmail, 5)) {
+                $erro = 'Muitos pedidos. Tente novamente em 1 hora.';
+            } else {
+                Throttle::registrar($chaveIp, 3600);
+                Throttle::registrar($chaveEmail, 3600);
+                $user = Cidadao::findByUsername($email);
+                // findByUsername aceita usuário ou e-mail; aqui só vale e-mail.
+                if ($user !== null && strcasecmp((string) $user->email, $email) === 0) {
+                    $link = Yii::$app->params['baseUrl'] . '/index.php?r=site%2Fredefinir-senha&t=' . $user->gerarTokenReset();
+                    $nome = Html::encode((string) ($user->nome_completo ?: $user->username));
+                    $html = '<p>Olá, ' . $nome . '.</p>'
+                        . '<p>Recebemos um pedido para redefinir a senha da sua conta no ReclamaMunicipal. '
+                        . 'O link abaixo vale por 1 hora e só pode ser usado uma vez:</p>'
+                        . '<p><a href="' . Html::encode($link) . '">Criar nova senha</a></p>'
+                        . '<p>Se você não pediu isso, ignore este e-mail: sua senha continua a mesma.</p>';
+                    Mailer::enviar((string) $user->email, 'Redefinição de senha — ReclamaMunicipal', $html);
+                }
+                $enviado = true;
+                // Tempo de resposta constante: não revela se o e-mail tem conta.
+                $resto = 3.5 - (microtime(true) - $inicio);
+                if ($resto > 0) {
+                    usleep((int) ($resto * 1000000));
+                }
+            }
+        }
+
+        return $this->render('esqueci-senha', ['enviado' => $enviado, 'erro' => $erro]);
+    }
+
+    /**
+     * Define a nova senha a partir do link recebido por e-mail.
+     */
+    public function actionRedefinirSenha()
+    {
+        $req = Yii::$app->request;
+        $bruto = $req->isPost ? $req->post('t', '') : $req->get('t', '');
+        $token = is_string($bruto) ? $bruto : '';
+        // O token está na URL: não enviar como referência para outros sites.
+        Yii::$app->response->headers->set('Referrer-Policy', 'no-referrer');
+        $user = $token !== '' ? Cidadao::findByTokenReset($token) : null;
+
+        if ($user === null) {
+            Yii::$app->session->setFlash('error', 'Link inválido ou expirado. Peça um novo.');
+            return $this->redirect(['/site/esqueci-senha']);
+        }
+
+        $model = new RedefinirSenhaForm();
+        if ($model->load($req->post()) && $model->validate()) {
+            $user->setPassword((string) $model->nova);
+            $user->generateAuthKey();
+            if ($user->save(false, ['senha_hash', 'auth_key', 'updated_at'])) {
+                Yii::$app->session->setFlash('success', 'Senha redefinida. Entre com a nova senha.');
+                return $this->redirect(['/site/login']);
+            }
+            $model->addError('nova', 'Não foi possível salvar. Tente novamente.');
+        }
+        $model->nova = $model->confirmar = '';
+
+        return $this->render('redefinir-senha', ['model' => $model, 'token' => $token]);
     }
 
     /**
@@ -379,10 +490,29 @@ class SiteController extends Controller
             Yii::warning('RECLAMACAO_EVIDENCIA não encontrada. Execute migration 003.', 'app');
         }
 
+        // Nome do gestor responsável por cada atualização (só gestores, nunca o autor da reclamação)
+        $usernames = array_values(array_unique(array_filter(array_map(
+            static fn($h) => (string) $h->gestor,
+            $reclamacao->historico
+        ))));
+        $nomesGestor = [];
+        if ($usernames !== []) {
+            try {
+                $nomesGestor = Cidadao::find()
+                    ->select(['nome_completo', 'username'])
+                    ->where(['username' => $usernames, 'permissao' => 2])
+                    ->indexBy('username')
+                    ->column();
+            } catch (\Throwable $e) {
+                Yii::warning('Não foi possível carregar nomes de gestores: ' . $e->getMessage(), 'app');
+            }
+        }
+
         return $this->render('detalhe', [
-            'reclamacao' => $reclamacao,
-            'evidencias' => $evidencias,
-            'isOwner'    => $isOwner,
+            'reclamacao'  => $reclamacao,
+            'evidencias'  => $evidencias,
+            'isOwner'     => $isOwner,
+            'nomesGestor' => $nomesGestor,
         ]);
     }
 

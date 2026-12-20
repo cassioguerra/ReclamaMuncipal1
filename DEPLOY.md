@@ -32,7 +32,18 @@ Em hospedagem compartilhada sem variáveis de ambiente, use `SetEnv` no `.htacce
 - [ ] Página de erro (URL inexistente) mostra a tela amigável
 
 ## Limitações conhecidas (avisar os testadores beta)
-- "Esqueci minha senha" ainda não funciona (link vazio).
+- "Esqueci minha senha" só funciona com e-mail configurado (veja "E-mail de recuperação de senha" abaixo).
 - "Fale Conosco" mostra sucesso mas não grava nem envia a mensagem.
-- Não há envio de e-mail configurado.
 - Não há testes automatizados.
+
+## E-mail de recuperação de senha (opcional, grátis)
+O Render grátis bloqueia SMTP, então o envio usa a API HTTP da Brevo (plano grátis: 300 e-mails/dia).
+1. Crie conta na Brevo, verifique um remetente (Senders) e gere uma chave de API (SMTP & API > API Keys).
+2. No Render > Environment, defina:
+   - `BREVO_API_KEY` = a chave de API (segredo)
+   - `MAIL_FROM` = o e-mail remetente verificado na Brevo
+   - `APP_URL` = endereço público do site, ex.: `https://reclamamunicipal.onrender.com` (sem barra no final)
+3. Salve (o Render faz novo deploy). Sem as três variáveis, a tela "Esqueci minha senha" avisa que o recurso não está ativado.
+
+## Limites de tentativas
+Login: 5 falhas por IP+usuário e 20 por IP a cada 15 min; cadastro: 10 envios/hora por IP; recuperação de senha: 5/hora por IP e por e-mail. Os contadores ficam em arquivo e zeram quando o serviço reinicia.

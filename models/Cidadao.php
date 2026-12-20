@@ -28,8 +28,10 @@ use yii\web\IdentityInterface;
 class Cidadao extends OracleActiveRecord implements IdentityInterface
 {
     /** Senha em texto plano — apenas durante cadastro/alteração (não persistida) */
-    public ?string $senha = null;
-    public ?string $senha_confirmar = null;
+    // Sem tipo declarado de propósito: um array vindo do POST não pode causar TypeError (500);
+    // a regra 'filter' converte para string antes da validação.
+    public $senha = null;
+    public $senha_confirmar = null;
 
     public static function tableName(): string
     {
@@ -51,13 +53,17 @@ class Cidadao extends OracleActiveRecord implements IdentityInterface
     public function rules(): array
     {
         return [
+            // Entradas devem ser texto: arrays vindos do POST viram string vazia (e falham na validação).
+            [['username', 'email', 'nome_completo', 'telefone', 'senha', 'senha_confirmar'], 'filter',
+                'filter' => static fn($v) => is_scalar($v) ? (string) $v : '', 'skipOnEmpty' => false],
             [['username', 'email', 'nome_completo'], 'required'],
             ['email',        'email'],
             ['email',        'string', 'max' => 150],
             ['username',     'string', 'min' => 3, 'max' => 50],
             ['username',     'match', 'pattern' => '/^[a-zA-Z0-9._-]+$/'],
             ['nome_completo','string', 'max' => 200],
-            ['telefone',     'string', 'max' => 20],
+            ['telefone',     'filter', 'filter' => 'trim'],
+            ['telefone',     'validarTelefone'],
             ['permissao',    'integer'],
             ['permissao',    'default', 'value' => 1],
             ['permissao',    'in', 'range' => [1, 2]],
@@ -68,9 +74,44 @@ class Cidadao extends OracleActiveRecord implements IdentityInterface
             // Cenário de cadastro — senha obrigatória
             ['senha',          'required', 'on' => 'cadastro'],
             ['senha',          'string',   'min' => 8, 'on' => 'cadastro'],
+            ['senha',          function ($attr) {
+                if (strlen((string) $this->$attr) > 72) {
+                    $this->addError($attr, 'A senha pode ter no máximo 72 bytes (evite muitos acentos).');
+                }
+            }, 'on' => 'cadastro'],
             ['senha_confirmar','required', 'on' => 'cadastro'],
             ['senha_confirmar','compare',  'compareAttribute' => 'senha',
                                'message' => 'As senhas não coincidem.', 'on' => 'cadastro'],        ];
+    }
+
+    /**
+     * Telefone brasileiro: 10 ou 11 dígitos (DDD + número), com +55 opcional.
+     * Rejeita o excesso de dígitos e grava no formato (81) 91234-5678.
+     */
+    public function validarTelefone($attribute, $params = null): void
+    {
+        $valor = (string) $this->$attribute;
+        if ($valor === '') {
+            return;
+        }
+        if (!preg_match('/^[\d\s().+-]+$/', $valor)) {
+            $this->addError($attribute, 'Telefone inválido: use só números, com DDD.');
+            return;
+        }
+        $d = preg_replace('/\D/', '', $valor);
+        if (in_array(strlen($d), [12, 13], true) && str_starts_with($d, '55')) {
+            $d = substr($d, 2);
+        }
+        $ok = in_array(strlen($d), [10, 11], true)
+            && $d[0] !== '0'
+            && (strlen($d) === 10 || $d[2] === '9');
+        if (!$ok) {
+            $this->addError($attribute, 'Telefone inválido: informe DDD + número (10 ou 11 dígitos).');
+            return;
+        }
+        $this->$attribute = strlen($d) === 11
+            ? sprintf('(%s) %s-%s', substr($d, 0, 2), substr($d, 2, 5), substr($d, 7))
+            : sprintf('(%s) %s-%s', substr($d, 0, 2), substr($d, 2, 4), substr($d, 6));
     }
 
     public function scenarios(): array
@@ -161,6 +202,40 @@ class Cidadao extends OracleActiveRecord implements IdentityInterface
     public function generateAuthKey(): void
     {
         $this->auth_key = Yii::$app->security->generateRandomString();
+    }
+
+    // -- Recuperação de senha (token sem estado) ----------------------
+    // Token = id.expiração.assinatura. A assinatura (HMAC) inclui o hash da senha atual,
+    // então o link vale uma única vez: ao trocar a senha, o token antigo deixa de valer.
+
+    private static function assinarToken(int $id, int $exp, string $senhaHash, string $email): string
+    {
+        $chave = (string) Yii::$app->request->cookieValidationKey;
+        return hash_hmac('sha256', 'reset|' . $id . '.' . $exp . '|' . $senhaHash . '|' . $email, $chave);
+    }
+
+    public function gerarTokenReset(): string
+    {
+        $exp = time() + (int) (Yii::$app->params['resetTokenTtl'] ?? 3600);
+        return $this->id . '.' . $exp . '.' . self::assinarToken((int) $this->id, $exp, (string) $this->senha_hash, (string) $this->email);
+    }
+
+    public static function findByTokenReset(string $token): ?self
+    {
+        $partes = explode('.', $token);
+        if (count($partes) !== 3 || !ctype_digit($partes[0]) || !ctype_digit($partes[1])) {
+            return null;
+        }
+        [$id, $exp, $sig] = $partes;
+        if ((int) $exp < time()) {
+            return null;
+        }
+        $user = static::findIdentity((int) $id);
+        if ($user === null) {
+            return null;
+        }
+        $esperado = self::assinarToken((int) $user->id, (int) $exp, (string) $user->senha_hash, (string) $user->email);
+        return hash_equals($esperado, $sig) ? $user : null;
     }
 
     // -- Relações ---------------------------------------------------

@@ -89,3 +89,20 @@ $this->params['breadcrumbs'][] = $this->title;
 
     </div>
 </div>
+
+<?php
+$this->registerJs(<<<'JS'
+(function () {
+    var el = document.getElementById('cidadao-telefone');
+    if (!el) { return; }
+    el.addEventListener('input', function () {
+        var d = el.value.replace(/\D/g, '').slice(0, 11), o = d;
+        if (d.length > 10)      { o = '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7); }
+        else if (d.length > 6)  { o = '(' + d.slice(0, 2) + ') ' + d.slice(2, 6) + '-' + d.slice(6); }
+        else if (d.length > 2)  { o = '(' + d.slice(0, 2) + ') ' + d.slice(2); }
+        else if (d.length > 0)  { o = '(' + d; }
+        el.value = o;
+    });
+})();
+JS);
+?>

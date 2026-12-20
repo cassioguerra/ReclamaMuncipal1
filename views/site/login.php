@@ -49,7 +49,7 @@ $this->params['breadcrumbs'][] = $this->title;
                     'template'     => '<div class="form-check">{input}{label}{error}</div>',
                     'labelOptions' => ['class' => 'form-check-label text-muted'],
                 ])->checkbox(['class' => 'form-check-input'])->label('Lembrar-me') ?>
-                <a href="#" class="auth-link-esqueci">Esqueci minha senha</a>
+                <a href="<?= Url::to(['/site/esqueci-senha']) ?>" class="auth-link-esqueci">Esqueci minha senha</a>
             </div>
 
             <?= Html::submitButton(

@@ -153,13 +153,8 @@ $stats = [
                     </h4>
                     <ul class="perfil-acoes-lista">
                         <li>
-                            <a href="#" class="perfil-acao-link">
+                            <a href="<?= \yii\helpers\Url::to(['/site/alterar-senha']) ?>" class="perfil-acao-link">
                                 <i class="bi bi-key me-2"></i>Alterar Senha
-                            </a>
-                        </li>
-                        <li>
-                            <a href="#" class="perfil-acao-link">
-                                <i class="bi bi-envelope me-2"></i>Alterar E-mail
                             </a>
                         </li>
                         <li>

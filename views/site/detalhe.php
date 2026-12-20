@@ -4,6 +4,7 @@
 /** @var app\models\Reclamacao $reclamacao */
 /** @var app\models\ReclamacaoEvidencia[] $evidencias */
 /** @var bool $isOwner */
+/** @var array $nomesGestor username => nome do gestor */
 
 use app\models\Reclamacao;
 use yii\bootstrap5\Html;
@@ -297,6 +298,9 @@ $bStyle = $bannerStyle[$reclamacao->status_rec] ?? $bannerStyle[Reclamacao::STAT
                 <?php endif ?>
                 <span class="text-muted" style="font-size:.72rem;">
                     <?= $h->created_at ? date('d/m/Y \à\s H:i', strtotime((string) $h->created_at)) : '' ?>
+                    <?php if (!empty($h->gestor)): ?>
+                        · Atualizado por <?= Html::encode((string) ($nomesGestor[$h->gestor] ?? 'Gestor')) ?>
+                    <?php endif ?>
                 </span>
             </div>
         </div>
