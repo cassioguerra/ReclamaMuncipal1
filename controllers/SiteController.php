@@ -336,9 +336,9 @@ class SiteController extends Controller
         $model->scenario = 'cadastro';
 
         if ($model->load(Yii::$app->request->post())) {
-            // Limite de cadastros por IP (evita contas falsas em massa): 10 envios por hora.
+            // Limite de cadastros por IP (evita contas falsas em massa): 30 envios por hora.
             $chaveCadastro = 'registrar_ip_' . Throttle::ip();
-            if (Throttle::bloqueado($chaveCadastro, 10)) {
+            if (Throttle::bloqueado($chaveCadastro, 30)) {
                 $model->addError('email', 'Muitas tentativas de cadastro. Tente novamente mais tarde.');
                 return $this->render('registrar', ['model' => $model]);
             }
@@ -398,7 +398,7 @@ class SiteController extends Controller
                 $erro = 'A recuperação por e-mail ainda não está ativada neste ambiente. Fale com o administrador.';
             } elseif (!(new \yii\validators\EmailValidator())->validate($email)) {
                 $erro = 'Informe um e-mail válido.';
-            } elseif (Throttle::bloqueado($chaveIp, 5) || Throttle::bloqueado($chaveEmail, 5)) {
+            } elseif (Throttle::bloqueado($chaveIp, 15) || Throttle::bloqueado($chaveEmail, 5)) {
                 $erro = 'Muitos pedidos. Tente novamente em 1 hora.';
             } else {
                 Throttle::registrar($chaveIp, 3600);

@@ -42,7 +42,7 @@ class LoginForm extends Model
 
     /** Máximo de falhas por IP+usuário e por IP, dentro da janela. */
     private const MAX_POR_USUARIO = 5;
-    private const MAX_POR_IP      = 20;
+    private const MAX_POR_IP      = 60; // folgado: o IP pode ser compartilhado (proxy/CGNAT)
     private const JANELA          = 900; // 15 minutos
 
     private function chaveUsuario(): string

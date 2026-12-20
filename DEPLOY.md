@@ -46,4 +46,4 @@ O Render grátis bloqueia SMTP, então o envio usa a API HTTP da Brevo (plano gr
 3. Salve (o Render faz novo deploy). Sem as três variáveis, a tela "Esqueci minha senha" avisa que o recurso não está ativado.
 
 ## Limites de tentativas
-Login: 5 falhas por IP+usuário e 20 por IP a cada 15 min; cadastro: 10 envios/hora por IP; recuperação de senha: 5/hora por IP e por e-mail. Os contadores ficam em arquivo e zeram quando o serviço reinicia.
+Login: 5 falhas por IP+conta e 60 por IP a cada 15 min; cadastro: 30 envios/hora por IP; recuperação de senha: 15/hora por IP e 5/hora por e-mail. Os tetos por IP são folgados de propósito, porque o IP real depende do cabeçalho X-Forwarded-For do Render. Os contadores ficam em arquivo e zeram quando o serviço reinicia.
