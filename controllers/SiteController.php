@@ -65,6 +65,17 @@ class SiteController extends Controller
     }
 
     /**
+     * Páginas de erro (403/404...) usam o menu do perfil logado, para não perder o caminho ao painel.
+     */
+    public function beforeAction($action)
+    {
+        if ($action->id === 'error' && !Yii::$app->user->isGuest) {
+            $this->layout = 'sidebar';
+        }
+        return parent::beforeAction($action);
+    }
+
+    /**
      * Displays homepage.
      *
      * @return string
@@ -255,7 +266,7 @@ class SiteController extends Controller
                     'success',
                     'Reclamação registrada com sucesso! Protocolo: ' . Html::encode((string) $protocolo)
                 );
-                return $this->redirect(['/site/consultar']);
+                return $this->redirect(['/site/detalhe', 'id' => $model->id]);
             }
 
             // Erros de validação
@@ -364,6 +375,12 @@ class SiteController extends Controller
             $query->andWhere(['protocolo' => strtoupper($protocolo)]);
         }
 
+        // "Minhas reclamações": só as do usuário logado
+        $minhas = $cidadaoId !== null && Yii::$app->request->get('minhas') === '1';
+        if ($minhas) {
+            $query->andWhere(['cidadao_id' => $cidadaoId]);
+        }
+
         // Filtro por localização (UF e/ou cidade). Valores que não são texto são ignorados.
         $ufBruto     = Yii::$app->request->get('uf', '');
         $cidadeBruta = Yii::$app->request->get('cidade', '');
@@ -401,6 +418,7 @@ class SiteController extends Controller
 
         return $this->render('consultar', [
             'verEndereco' => $verEndereco,
+            'minhas'      => $minhas,
             'reclamacoes' => $reclamacoes,
             'protocolo'   => $protocolo,
             'cidadaoId'   => $cidadaoId,
@@ -688,12 +706,34 @@ class SiteController extends Controller
             if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) $erros[] = 'E-mail inválido.';
             if ($assunto === '')  $erros[] = 'Assunto é obrigatório.';
             if ($mensagem === '') $erros[] = 'Mensagem é obrigatória.';
+            if (mb_strlen($nome, 'UTF-8') > 100)      $erros[] = 'Nome: máximo de 100 caracteres.';
+            if (mb_strlen($email, 'UTF-8') > 254)     $erros[] = 'E-mail: máximo de 254 caracteres.';
+            if (mb_strlen($assunto, 'UTF-8') > 120)   $erros[] = 'Assunto: máximo de 120 caracteres.';
+            if (mb_strlen($mensagem, 'UTF-8') > 5000) $erros[] = 'Mensagem: máximo de 5000 caracteres.';
 
             if (empty($erros)) {
-                Yii::$app->session->setFlash('success', 'Mensagem enviada com sucesso! Entraremos em contato em breve.');
-                return $this->redirect(['/site/fale-conosco']);
+                // Entrega: e-mail (Brevo) para a caixa da equipe. Limites protegem a cota diária de e-mails
+                // (a mesma serve à recuperação de senha).
+                $chaveIp = 'contato_ip_' . Throttle::ip();
+                if (!Mailer::configurado()) {
+                    Yii::$app->session->setFlash('warning', 'O Fale Conosco ainda não está ativo nesta versão de testes, então sua mensagem NÃO foi enviada. Para falar com a equipe do beta, use o canal que combinamos com você.');
+                } elseif (Throttle::bloqueado($chaveIp, 5) || Throttle::bloqueado('contato_global', 30)) {
+                    Yii::$app->session->setFlash('error', 'Muitas mensagens enviadas. Tente novamente mais tarde.');
+                } else {
+                    Throttle::registrar($chaveIp, 3600);
+                    Throttle::registrar('contato_global', 86400);
+                    $assuntoLimpo = trim(preg_replace('/\s+/', ' ', $assunto));
+                    $corpo = '<p><strong>Nome:</strong> ' . Html::encode($nome) . '<br><strong>E-mail:</strong> ' . Html::encode($email)
+                        . '<br><strong>Assunto:</strong> ' . Html::encode($assuntoLimpo) . '</p><p>' . nl2br(Html::encode($mensagem)) . '</p>';
+                    if (Mailer::enviar((string) getenv('MAIL_FROM'), '[Fale Conosco] ' . $assuntoLimpo, $corpo, $email)) {
+                        Yii::$app->session->setFlash('success', 'Mensagem enviada com sucesso! Entraremos em contato em breve.');
+                        return $this->redirect(['/site/fale-conosco']);
+                    }
+                    Yii::$app->session->setFlash('error', 'Não foi possível enviar agora. Seus dados foram mantidos; tente novamente em instantes.');
+                }
+            } else {
+                Yii::$app->session->setFlash('error', implode(' ', $erros));
             }
-            Yii::$app->session->setFlash('error', implode(' ', $erros));
         }
 
         return $this->render('fale-conosco', [

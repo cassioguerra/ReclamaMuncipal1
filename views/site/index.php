@@ -33,6 +33,11 @@ $this->title = 'Início';
                         mais organizada, limpa e justa para todos os cidadãos.
                     </p>
                     <div class="hero-acoes">
+                        <?php if (!Yii::$app->user->isGuest): ?>
+                        <a href="<?= Url::to([Yii::$app->user->identity->isGestor() ? '/gestao/index' : '/site/dashboard']) ?>" class="btn btn-hero-principal">
+                            <i class="bi bi-speedometer2 me-2"></i>Ir ao meu painel
+                        </a>
+                        <?php endif ?>
                         <a href="<?= Url::to(['/site/reclamar']) ?>" class="btn btn-hero-principal">
                             <i class="bi bi-megaphone-fill me-2"></i>Registrar Reclamação
                         </a>

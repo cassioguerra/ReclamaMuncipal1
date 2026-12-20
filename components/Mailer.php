@@ -21,7 +21,7 @@ class Mailer
             && (string) (Yii::$app->params['baseUrl'] ?? '') !== '';
     }
 
-    public static function enviar(string $para, string $assunto, string $html): bool
+    public static function enviar(string $para, string $assunto, string $html, ?string $responderPara = null): bool
     {
         if (!self::configurado()) {
             Yii::warning('E-mail não enviado: BREVO_API_KEY/MAIL_FROM/APP_URL não configurados.', 'mailer');
@@ -38,7 +38,7 @@ class Mailer
             'to'          => [['email' => $para]],
             'subject'     => $assunto,
             'htmlContent' => $html,
-        ], JSON_UNESCAPED_UNICODE);
+        ] + ($responderPara ? ['replyTo' => ['email' => $responderPara]] : []), JSON_UNESCAPED_UNICODE);
 
         $ch = curl_init('https://api.brevo.com/v3/smtp/email');
         curl_setopt_array($ch, [

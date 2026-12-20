@@ -217,8 +217,13 @@ $this->registerMetaTag(['name' => 'viewport', 'content' => 'width=device-width, 
         </a>
 
         <a href="<?= Url::to(['/site/consultar']) ?>"
-           class="sb-link <?= Yii::$app->controller->action->id === 'consultar' ? 'active' : '' ?>">
-            <i class="bi bi-search"></i> Acompanhar Reclamações
+           class="sb-link <?= Yii::$app->controller->action->id === 'consultar' && !Yii::$app->request->get('minhas') ? 'active' : '' ?>">
+            <i class="bi bi-search"></i> Reclamações (todas)
+        </a>
+
+        <a href="<?= Url::to(['/site/consultar', 'minhas' => 1]) ?>"
+           class="sb-link <?= Yii::$app->controller->action->id === 'consultar' && Yii::$app->request->get('minhas') ? 'active' : '' ?>">
+            <i class="bi bi-person-lines-fill"></i> Minhas Reclamações
         </a>
 
         <div class="sb-section-title">Conta</div>
@@ -339,6 +344,17 @@ $this->registerMetaTag(['name' => 'viewport', 'content' => 'width=device-width, 
 
     <!-- Flash + conteúdo -->
     <div class="sb-page-content">
+        <?php if (!empty($this->params['breadcrumbs'])): ?>
+        <nav aria-label="breadcrumb" class="mb-3 small">
+            <?= \yii\widgets\Breadcrumbs::widget([
+                'links'    => $this->params['breadcrumbs'],
+                'homeLink' => ['label' => 'Início', 'url' => ['/site/index']],
+                'options'  => ['class' => 'breadcrumb mb-0'],
+                'itemTemplate' => "<li class=\"breadcrumb-item\">{link}</li>\n",
+                'activeItemTemplate' => "<li class=\"breadcrumb-item active\">{link}</li>\n",
+            ]) ?>
+        </nav>
+        <?php endif ?>
         <?= Alert::widget() ?>
         <?= $content ?>
     </div>

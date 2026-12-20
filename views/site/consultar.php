@@ -6,6 +6,7 @@
 /** @var int|null $cidadaoId */
 /** @var string $uf */
 /** @var bool $verEndereco */
+/** @var bool $minhas */
 /** @var string $cidade */
 /** @var array $cidadesComReclamacao */
 
@@ -103,12 +104,12 @@ $wrapClose = $isPublic ? '</div>' : '';
             <div class="col-12">
                 <div class="d-flex align-items-center justify-content-between mb-3">
                     <h4 class="mb-0 fw-bold text-verde">
-                        <?= ($protocolo !== '' || $uf !== '' || $cidade !== '') ? 'Resultado da Pesquisa' : 'Reclamações' ?>
+                        <?= $minhas ? 'Minhas Reclamações' : (($protocolo !== '' || $uf !== '' || $cidade !== '') ? 'Resultado da Pesquisa' : 'Reclamações') ?>
                         <span class="badge bg-verde-suave text-verde ms-2" style="font-size:.75rem">
                             <?= count($reclamacoes) ?>
                         </span>
                     </h4>
-                    <?php if ($protocolo !== '' || $uf !== '' || $cidade !== ''): ?>
+                    <?php if ($protocolo !== '' || $uf !== '' || $cidade !== '' || $minhas): ?>
                     <a href="<?= Url::to(['/site/consultar']) ?>" class="btn btn-sm btn-verde-outline">
                         <i class="bi bi-x-circle me-1"></i>Limpar filtro
                     </a>
@@ -122,7 +123,7 @@ $wrapClose = $isPublic ? '</div>' : '';
                     <?php if ($protocolo !== ''): ?>
                     <p class="text-muted small mb-4">Protocolo <strong><?= Html::encode($protocolo) ?></strong> não localizado.</p>
                     <?php else: ?>
-                    <p class="text-muted small mb-4">Ainda não há reclamações registradas no sistema.</p>
+                    <p class="text-muted small mb-4"><?= $minhas ? 'Você ainda não registrou reclamações.' : 'Ainda não há reclamações registradas no sistema.' ?></p>
                     <?php endif ?>
                     <?php if (!Yii::$app->user->isGuest): ?>
                     <?= Html::a(

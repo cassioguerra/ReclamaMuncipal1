@@ -109,7 +109,7 @@ $this->registerLinkTag(['rel' => 'icon', 'type' => 'image/x-icon', 'href' => Yii
                     . '<li>'
                     . Html::a(
                         '<i class="bi bi-megaphone me-2"></i>Minhas Reclamações',
-                        ['/site/consultar'],
+                        ['/site/consultar', 'minhas' => 1],
                         ['class' => 'dropdown-item']
                     )
                     . '</li>'

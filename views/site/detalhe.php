@@ -48,6 +48,11 @@ $hasValorGasto = in_array('valor_gasto', $reclamacao->attributes(), true)
 ?>
 
 <?= $wrapOpen ?>
+<?php if (!Yii::$app->user->isGuest && Yii::$app->user->identity->isGestor()): ?>
+<div class="mb-3">
+    <?= Html::a('<i class="bi bi-gear-fill me-1"></i>Gerenciar esta reclamação', ['/gestao/visualizar', 'id' => $reclamacao->id], ['class' => 'btn btn-sm btn-success']) ?>
+</div>
+<?php endif ?>
 <!-- Cabeçalho -->
 <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-3">
     <div>

@@ -17,7 +17,7 @@ class ViaCep
     public static function consultar(string $cep)
     {
         // Gancho para testes automatizados (sem rede): params['viaCepStub'] = [cep => array|false|null]
-        $stub = Yii::$app->params['viaCepStub'] ?? null;
+        $stub = (YII_ENV_TEST || getenv('ALLOW_VIACEP_STUB') === '1') ? (Yii::$app->params['viaCepStub'] ?? null) : null;
         if (is_array($stub)) {
             return array_key_exists($cep, $stub) ? $stub[$cep] : null;
         }

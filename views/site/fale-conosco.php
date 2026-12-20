@@ -6,7 +6,6 @@
 /** @var string $assunto */
 /** @var string $mensagem */
 
-use app\widgets\Alert;
 use yii\bootstrap5\Html;
 use yii\helpers\Url;
 
@@ -32,7 +31,6 @@ $this->params['breadcrumbs'][] = $this->title;
 </section>
 
 <div class="container py-5">
-    <?= Alert::widget() ?>
 
     <div class="row g-5 justify-content-center">
 

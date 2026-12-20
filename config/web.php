@@ -12,6 +12,16 @@ $config = [
         '@npm'   => '@vendor/npm-asset',
     ],
     'language' => 'pt-BR',
+    // Cabeçalhos de segurança em toda resposta (sem CSP por enquanto: as páginas usam scripts inline)
+    'on beforeRequest' => function () {
+        Yii::$app->response->on(\yii\web\Response::EVENT_BEFORE_SEND, function ($event) {
+            $h = $event->sender->headers;
+            $h->set('X-Frame-Options', 'SAMEORIGIN');
+            $h->set('X-Content-Type-Options', 'nosniff');
+            $h->set('Referrer-Policy', 'strict-origin-when-cross-origin');
+            $h->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+        });
+    },
     'components' => [
         'request' => [
             // O Apache recebe o tráfego por um proxy local (Render): confia no cabeçalho
