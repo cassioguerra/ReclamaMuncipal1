@@ -1,7 +1,7 @@
 FROM php:8.3-apache
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libpng-dev libjpeg-dev libwebp-dev libicu-dev libzip-dev \
+        libpng-dev libjpeg-dev libwebp-dev libicu-dev libzip-dev libonig-dev \
     && docker-php-ext-configure gd --with-jpeg --with-webp \
     && docker-php-ext-install pdo_mysql gd intl mbstring zip \
     && a2enmod rewrite \
