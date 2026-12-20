@@ -8,7 +8,6 @@ use yii\web\Controller;
 use yii\web\Response;
 use yii\filters\VerbFilter;
 use app\models\LoginForm;
-use app\models\ContactForm;
 use app\models\Cidadao;
 use app\models\Reclamacao;
 use app\models\Categoria;
@@ -122,18 +121,28 @@ class SiteController extends Controller
     public function actionLogin()
     {
         if (!Yii::$app->user->isGuest) {
-            return $this->goHome();
+            return $this->redirect($this->destinoPosLogin());
         }
 
         $model = new LoginForm();
         if ($model->load(Yii::$app->request->post()) && $model->login()) {
-            return $this->redirect(['/site/dashboard']);
+            return $this->redirect($this->destinoPosLogin());
         }
 
         $model->password = '';
         return $this->render('login', [
             'model' => $model,
         ]);
+    }
+
+    /**
+     * Destino após o login: volta para a página que o usuário tentou acessar
+     * (returnUrl); sem ela, gestor vai ao painel e cidadão ao dashboard.
+     */
+    private function destinoPosLogin()
+    {
+        $padrao = Yii::$app->user->identity->isGestor() ? ['/gestao/index'] : ['/site/dashboard'];
+        return Yii::$app->user->getReturnUrl($padrao);
     }
 
     /**
@@ -146,34 +155,6 @@ class SiteController extends Controller
         Yii::$app->user->logout();
 
         return $this->goHome();
-    }
-
-    /**
-     * Displays contact page.
-     *
-     * @return Response|string
-     */
-    public function actionContact()
-    {
-        $model = new ContactForm();
-        if ($model->load(Yii::$app->request->post()) && $model->contact(Yii::$app->params['adminEmail'])) {
-            Yii::$app->session->setFlash('contactFormSubmitted');
-
-            return $this->refresh();
-        }
-        return $this->render('contact', [
-            'model' => $model,
-        ]);
-    }
-
-    /**
-     * Displays about page.
-     *
-     * @return string
-     */
-    public function actionAbout()
-    {
-        return $this->render('about');
     }
 
     /**
@@ -340,6 +321,10 @@ class SiteController extends Controller
      */
     public function actionRegistrar()
     {
+        if (!Yii::$app->user->isGuest) {
+            return $this->redirect(['/site/dashboard']);
+        }
+
         $model = new Cidadao();
         $model->scenario = 'cadastro';
 

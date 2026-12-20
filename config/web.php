@@ -13,8 +13,10 @@ $config = [
     ],
     'components' => [
         'request' => [
-            // !!! insert a secret key in the following (if it is empty) - this is required by cookie validation
-            'cookieValidationKey' => '3XU7uzIRCp1ykUpQ69r25kqpvi5MUHRr',
+            // Defina COOKIE_VALIDATION_KEY no servidor (string aleatória longa). Nunca versione a chave real.
+            'cookieValidationKey' => getenv('COOKIE_VALIDATION_KEY') ?: (YII_ENV_PROD
+                ? (function () { throw new \yii\base\InvalidConfigException('Defina a variável de ambiente COOKIE_VALIDATION_KEY.'); })()
+                : 'chave-somente-para-desenvolvimento-local'),
         ],
         'cache' => [
             'class' => 'yii\caching\FileCache',
@@ -25,12 +27,6 @@ $config = [
         ],
         'errorHandler' => [
             'errorAction' => 'site/error',
-        ],
-        'mailer' => [
-            'class' => \yii\symfonymailer\Mailer::class,
-            'viewPath' => '@app/mail',
-            // send all mails to a file by default.
-            'useFileTransport' => true,
         ],
         'log' => [
             'traceLevel' => YII_DEBUG ? 3 : 0,

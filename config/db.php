@@ -17,6 +17,11 @@ return [
     'username' => getenv('DB_USERNAME') ?: 'root',
     'password' => getenv('DB_PASSWORD') ?: '',
     'charset'  => 'utf8mb4',
+    // Bancos em nuvem (Aiven, TiDB, PlanetScale...) exigem SSL: defina DB_SSL=1
+    'attributes' => getenv('DB_SSL') ? [
+        \PDO::MYSQL_ATTR_SSL_CA => '/etc/ssl/certs/ca-certificates.crt',
+        \PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => false,
+    ] : [],
 
     'enableSchemaCache'   => true,
     'schemaCacheDuration' => 3600,
