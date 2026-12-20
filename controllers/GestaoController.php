@@ -138,8 +138,20 @@ class GestaoController extends Controller
 
         $statusAnterior = (string) $reclamacao->status_rec;
         $novoStatus     = Yii::$app->request->post('status_rec');
-        $observacao     = trim((string) Yii::$app->request->post('observacao', ''));
+        $observacaoBruta = Yii::$app->request->post('observacao', '');
+        $observacao     = is_string($observacaoBruta) ? trim(str_replace(["\r\n", "\r"], "\n", $observacaoBruta)) : '';
         $valorGastoPost = Yii::$app->request->post('valor_gasto');
+
+        // Campos de texto precisam chegar como texto e dentro dos limites das colunas.
+        if (!is_string($observacaoBruta) || !is_string($novoStatus ?? '') || !is_scalar($valorGastoPost ?? '')) {
+            Yii::$app->session->setFlash('error', 'Dados inválidos no formulário.');
+            return $this->redirect(['/gestao/visualizar', 'id' => $id]);
+        }
+        $tamanhoObs = mb_strlen($observacao, 'UTF-8');
+        if ($tamanhoObs > 1000) {
+            Yii::$app->session->setFlash('error', "Observação: máximo de 1000 caracteres (você digitou {$tamanhoObs}). Nada foi alterado.");
+            return $this->redirect(['/gestao/visualizar', 'id' => $id]);
+        }
 
         $statusValidos = [
             Reclamacao::STATUS_PENDENTE,
@@ -148,7 +160,11 @@ class GestaoController extends Controller
             Reclamacao::STATUS_ARQUIVADA,
         ];
 
-        if ($novoStatus && in_array($novoStatus, $statusValidos, true)) {
+        if ($novoStatus !== null && $novoStatus !== '') {
+            if (!in_array($novoStatus, $statusValidos, true)) {
+                Yii::$app->session->setFlash('error', 'Status inválido. Nada foi alterado.');
+                return $this->redirect(['/gestao/visualizar', 'id' => $id]);
+            }
             $reclamacao->status_rec = $novoStatus;
         }
 
@@ -156,9 +172,11 @@ class GestaoController extends Controller
         if (in_array('valor_gasto', $reclamacao->attributes(), true)
             && $valorGastoPost !== null && $valorGastoPost !== '') {
             $valorNormalizado = str_replace(',', '.', (string) $valorGastoPost);
-            $reclamacao->valor_gasto = is_numeric($valorNormalizado)
-                ? (float) $valorNormalizado
-                : null;
+            if (!is_numeric($valorNormalizado) || (float) $valorNormalizado < 0 || (float) $valorNormalizado > 99999999.99) {
+                Yii::$app->session->setFlash('error', 'Valor gasto inválido: informe um número entre 0 e 99.999.999,99. Nada foi alterado.');
+                return $this->redirect(['/gestao/visualizar', 'id' => $id]);
+            }
+            $reclamacao->valor_gasto = round((float) $valorNormalizado, 2);
         }
 
         if ($reclamacao->save(false)) {
@@ -168,7 +186,7 @@ class GestaoController extends Controller
                 $hist->reclamacao_id   = (int) $reclamacao->id;
                 $hist->status_anterior = $statusAnterior;
                 $hist->status_novo     = (string) $reclamacao->status_rec;
-                $hist->observacao      = $observacao ?: null;
+                $hist->observacao      = $observacao !== '' ? $observacao : null;
                 $hist->gestor          = (string) Yii::$app->user->identity->username;
                 $hist->save(false);
             } elseif ($observacao !== '') {
@@ -183,12 +201,19 @@ class GestaoController extends Controller
             }
 
             // Upload de evidências
-            $files = UploadedFile::getInstancesByName('evidencias');
+            $files  = UploadedFile::getInstancesByName('evidencias');
+            $avisos = [];
             foreach ($files as $file) {
-                $this->salvarEvidencia($file, (int) $reclamacao->id, $observacao ?: null);
+                $aviso = $this->salvarEvidencia($file, (int) $reclamacao->id, $observacao !== '' ? $observacao : null);
+                if ($aviso !== null) {
+                    $avisos[] = $aviso;
+                }
             }
 
             Yii::$app->session->setFlash('success', 'Reclamação atualizada com sucesso.');
+            if ($avisos) {
+                Yii::$app->session->setFlash('warning', 'Avisos sobre as evidências: ' . implode(' ', $avisos));
+            }
         } else {
             Yii::$app->session->setFlash('error', 'Erro ao salvar. Tente novamente.');
         }
@@ -209,48 +234,56 @@ class GestaoController extends Controller
 
     /**
      * Salva um arquivo de evidência em disco e cria o registro no banco.
+     * Devolve um aviso (texto) quando a evidência não pôde ser salva, ou null se deu certo.
      */
-    private function salvarEvidencia(UploadedFile $file, int $reclamacaoId, ?string $descricao): void
+    private function salvarEvidencia(UploadedFile $file, int $reclamacaoId, ?string $descricao): ?string
     {
+        $nome = mb_substr((string) $file->name, 0, 60, 'UTF-8');
+
+        if ($file->error === UPLOAD_ERR_INI_SIZE || $file->error === UPLOAD_ERR_FORM_SIZE
+            || $file->size > 10 * 1024 * 1024) {
+            return "$nome: maior que 10 MB.";
+        }
+        if ($file->error === UPLOAD_ERR_NO_FILE) {
+            return null; // nenhum arquivo escolhido: não é erro
+        }
         if ($file->error !== UPLOAD_ERR_OK || $file->size === 0) {
-            return;
+            return "$nome: arquivo inválido ou vazio.";
         }
 
-        $allowed = ['image/jpeg', 'image/png', 'image/webp'];
-        $extMap  = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
-
-        $mime = $file->type;
-        if ($file->tempName && function_exists('mime_content_type')) {
-            $mime = mime_content_type($file->tempName) ?: $mime;
-        }
-
-        if (!in_array($mime, $allowed, true)) {
-            return;
+        $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+        $mime   = function_exists('mime_content_type') ? (string) @mime_content_type($file->tempName) : '';
+        if (!isset($extMap[$mime])) {
+            return "$nome: formato não aceito (use JPG, PNG ou WEBP).";
         }
 
         $uploadDir = Yii::getAlias('@webroot')
             . DIRECTORY_SEPARATOR . 'uploads'
             . DIRECTORY_SEPARATOR . 'evidencias'
             . DIRECTORY_SEPARATOR;
-
         if (!is_dir($uploadDir)) {
             mkdir($uploadDir, 0755, true);
         }
 
-        $ext      = $extMap[$mime] ?? 'jpg';
-        $fileName = 'ev_' . $reclamacaoId . '_' . uniqid() . '.' . $ext;
-
-        if ($file->saveAs($uploadDir . $fileName)) {
-            try {
-                $ev = new ReclamacaoEvidencia();
-                $ev->reclamacao_id = $reclamacaoId;
-                $ev->caminho       = $fileName;
-                $ev->descricao     = $descricao;
-                $ev->save(false);
-            } catch (\Exception $e) {
-                Yii::error('Erro ao salvar evidência: ' . $e->getMessage(), 'gestao');
-                @unlink($uploadDir . $fileName);
-            }
+        $fileName = 'ev_' . $reclamacaoId . '_' . uniqid() . '.' . $extMap[$mime];
+        if (!$file->saveAs($uploadDir . $fileName)) {
+            return "$nome: não foi possível salvar.";
         }
+
+        try {
+            $ev = new ReclamacaoEvidencia();
+            $ev->reclamacao_id = $reclamacaoId;
+            $ev->caminho       = $fileName;
+            $ev->descricao     = $descricao === null ? null : mb_substr($descricao, 0, 300, 'UTF-8');
+            $ev->save(false);
+        } catch (\Throwable $e) {
+            Yii::error('Erro ao salvar evidência: ' . $e->getMessage(), 'gestao');
+            @unlink($uploadDir . $fileName);
+            return "$nome: não foi possível salvar.";
+        }
+
+        return ($descricao !== null && mb_strlen($descricao, 'UTF-8') > 300)
+            ? "$nome: salva, mas a descrição foi cortada em 300 caracteres (a observação completa ficou no histórico)."
+            : null;
     }
 }

@@ -61,8 +61,13 @@ class UsuariosController extends Controller
     {
         $this->checkGestor();
 
-        $id        = (int) Yii::$app->request->post('id');
-        $permissao = (int) Yii::$app->request->post('permissao');
+        $idBruto   = Yii::$app->request->post('id');
+        $permBruta = Yii::$app->request->post('permissao');
+        if (!is_scalar($idBruto) || !is_scalar($permBruta)) {
+            throw new \yii\web\BadRequestHttpException('Dados inválidos.');
+        }
+        $id        = (int) $idBruto;
+        $permissao = (int) $permBruta;
 
         if (!in_array($permissao, [1, 2], true)) {
             throw new \yii\web\BadRequestHttpException('Permissão inválida.');

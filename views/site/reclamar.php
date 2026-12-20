@@ -1,6 +1,7 @@
 <?php
 
 /** @var yii\web\View $this */
+/** @var array $old valores digitados antes de um erro (para não perder o texto) */
 
 use yii\bootstrap5\Html;
 use yii\helpers\Url;
@@ -9,6 +10,8 @@ $this->title = 'Registrar Reclamação';
 $this->params['breadcrumbs'][] = $this->title;
 
 $usuario = Yii::$app->user->identity;
+$old = isset($old) && is_array($old) ? $old : [];
+$v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (string) $old[$k] : '';
 ?>
 
         <!-- Banner do usuário logado -->
@@ -59,7 +62,7 @@ $usuario = Yii::$app->user->identity;
                                 foreach ($cats as $i => $c):
                                 ?>
                                 <label class="cat-opcao">
-                                    <input type="radio" name="categoria" value="<?= Html::encode($c['val']) ?>" <?= $i === 0 ? 'required' : '' ?>>
+                                    <input type="radio" name="categoria" value="<?= Html::encode($c['val']) ?>" <?= $i === 0 ? 'required' : '' ?> <?= $v('categoria') === $c['val'] ? 'checked' : '' ?>>
                                     <span class="cat-opcao-inner cat-<?= Html::encode($c['val']) ?>">
                                         <i class="bi <?= Html::encode($c['bi']) ?> cat-opcao-icone-bi"></i>
                                         <span class="cat-opcao-label"><?= Html::encode($c['label']) ?></span>
@@ -76,7 +79,8 @@ $usuario = Yii::$app->user->identity;
                             </label>
                             <input type="text" id="titulo" name="titulo" class="form-control form-control-lg"
                                    placeholder="Resumo breve do problema (ex.: Buraco na Rua das Flores)"
-                                   maxlength="200" required>
+                                   maxlength="200" required value="<?= Html::encode($v('titulo')) ?>">
+                            <div class="form-text text-end"><span data-contador="titulo">0</span>/200</div>
                         </div>
 
                         <!-- Descrição -->
@@ -86,7 +90,8 @@ $usuario = Yii::$app->user->identity;
                             </label>
                             <textarea id="descricao" name="descricao" class="form-control" rows="5"
                                       placeholder="Descreva o problema com detalhes: o que aconteceu, desde quando, quantas pessoas são afetadas..."
-                                      maxlength="2000"></textarea>
+                                      maxlength="2000"><?= Html::encode($v('descricao')) ?></textarea>
+                            <div class="form-text text-end"><span data-contador="descricao">0</span>/2000</div>
                         </div>
 
                         <!-- Endereço -->
@@ -96,14 +101,14 @@ $usuario = Yii::$app->user->identity;
                                     <i class="bi bi-geo-alt me-1"></i>Endereço / Localização
                                 </label>
                                 <input type="text" id="endereco" name="endereco" class="form-control form-control-lg"
-                                       placeholder="Rua, número, ponto de referência" maxlength="300">
+                                       placeholder="Rua, número, ponto de referência" maxlength="300" value="<?= Html::encode($v('endereco')) ?>">
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label fw-semibold" for="bairro">
                                     <i class="bi bi-map me-1"></i>Bairro
                                 </label>
                                 <input type="text" id="bairro" name="bairro" class="form-control form-control-lg"
-                                       placeholder="Bairro" maxlength="100">
+                                       placeholder="Bairro" maxlength="100" value="<?= Html::encode($v('bairro')) ?>">
                             </div>
                         </div>
 
@@ -114,19 +119,19 @@ $usuario = Yii::$app->user->identity;
                             </label>
                             <div class="urgencia-opcoes">
                                 <label class="urgencia-opcao urgencia-baixa">
-                                    <input type="radio" name="urgencia" value="baixa" checked>
+                                    <input type="radio" name="urgencia" value="baixa" <?= in_array($v('urgencia'), ['', 'baixa'], true) ? 'checked' : '' ?>>
                                     <span class="urgencia-inner">
                                         <i class="bi bi-arrow-down-circle-fill"></i> Baixa
                                     </span>
                                 </label>
                                 <label class="urgencia-opcao urgencia-media">
-                                    <input type="radio" name="urgencia" value="media">
+                                    <input type="radio" name="urgencia" value="media" <?= $v('urgencia') === 'media' ? 'checked' : '' ?>>
                                     <span class="urgencia-inner">
                                         <i class="bi bi-dash-circle-fill"></i> Média
                                     </span>
                                 </label>
                                 <label class="urgencia-opcao urgencia-alta">
-                                    <input type="radio" name="urgencia" value="alta">
+                                    <input type="radio" name="urgencia" value="alta" <?= $v('urgencia') === 'alta' ? 'checked' : '' ?>>
                                     <span class="urgencia-inner">
                                         <i class="bi bi-exclamation-circle-fill"></i> Alta
                                     </span>
@@ -147,7 +152,7 @@ $usuario = Yii::$app->user->identity;
                                     Arraste as fotos aqui ou
                                     <span class="upload-link">clique para selecionar</span>
                                 </p>
-                                <p class="upload-dica">JPG, PNG ou WEBP &bull; Máx. 5 MB cada &bull; Até 5 fotos</p>
+                                <p class="upload-dica">JPG, PNG ou WEBP &bull; Máx. 10 MB cada &bull; Até 5 fotos</p>
                                 <input type="file" id="fotos" name="fotos[]"
                                        accept="image/jpeg,image/png,image/webp"
                                        multiple class="upload-input" aria-hidden="true">
@@ -230,9 +235,25 @@ $usuario = Yii::$app->user->identity;
     area.addEventListener('click', function () { input.click(); });
     area.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') input.click(); });
 
+    var MAX_FOTO = 10 * 1024 * 1024;
     function criarPreviews(files) {
         prev.innerHTML = '';
-        Array.from(files).slice(0, 5).forEach(function (file) {
+        var lista = Array.from(files);
+        var grandes = lista.filter(function (f) { return f.size > MAX_FOTO; });
+        if (grandes.length) {
+            alert('Fotos maiores que 10 MB não serão enviadas: ' + grandes.map(function (f) { return f.name; }).join(', '));
+        }
+        if (lista.length > 5) {
+            alert('Só as 5 primeiras fotos serão enviadas.');
+        }
+        var validas = lista.filter(function (f) { return f.size <= MAX_FOTO; }).slice(0, 5);
+        try {
+            // O que não vale não é enviado: evita um envio enorme recusado pelo servidor.
+            var dt = new DataTransfer();
+            validas.forEach(function (f) { dt.items.add(f); });
+            input.files = dt.files;
+        } catch (e) { /* navegador antigo: o servidor também confere */ }
+        validas.forEach(function (file) {
             if (!file.type.startsWith('image/')) return;
             var reader = new FileReader();
             reader.onload = function (e) {
@@ -275,3 +296,16 @@ $usuario = Yii::$app->user->identity;
     });
 }());
 "); ?>
+
+<script>
+(function () {
+    // Contador de caracteres (conta como o servidor: por caractere, não por byte).
+    document.querySelectorAll('[data-contador]').forEach(function (el) {
+        var campo = document.getElementById(el.getAttribute('data-contador'));
+        if (!campo) { return; }
+        function atualiza() { el.textContent = Array.from(campo.value).length; }
+        campo.addEventListener('input', atualiza);
+        atualiza();
+    });
+})();
+</script>

@@ -26,6 +26,7 @@ class LoginForm extends Model
                 'filter' => static fn($v) => is_scalar($v) ? (string) $v : '', 'skipOnEmpty' => false],
             [['username', 'password'], 'required',
                 'message' => 'Este campo é obrigatório.'],
+            ['rememberMe', 'filter', 'filter' => static fn($v) => is_scalar($v) ? $v : 0, 'skipOnEmpty' => false],
             ['rememberMe', 'boolean'],
             ['password',   'validatePassword'],
         ];

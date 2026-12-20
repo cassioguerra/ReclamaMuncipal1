@@ -196,7 +196,7 @@ class BlogController extends Controller
                 $erros[] = 'A foto de apresentação é obrigatória.';
             }
 
-            if (empty($erros) && $model->validate(['titulo', 'resumo', 'conteudo', 'foto_capa_file', 'foto_banner_file'])) {
+            if (empty($erros) && $model->validate(['titulo', 'resumo', 'conteudo', 'ativo', 'foto_capa_file', 'foto_banner_file'])) {
                 $nomeCapa   = $this->salvarImagem($model->foto_capa_file, 'capa');
                 $nomeBanner = $this->salvarImagem($model->foto_banner_file, 'banner');
 
@@ -243,7 +243,7 @@ class BlogController extends Controller
             $model->foto_capa_file   = UploadedFile::getInstance($model, 'foto_capa_file');
             $model->foto_banner_file = UploadedFile::getInstance($model, 'foto_banner_file');
 
-            if ($model->validate(['titulo', 'resumo', 'conteudo', 'foto_capa_file', 'foto_banner_file'])) {
+            if ($model->validate(['titulo', 'resumo', 'conteudo', 'ativo', 'foto_capa_file', 'foto_banner_file'])) {
                 // Substituir fotos somente se novos arquivos foram enviados
                 if ($model->foto_capa_file !== null) {
                     $nomeCapa = $this->salvarImagem($model->foto_capa_file, 'capa');

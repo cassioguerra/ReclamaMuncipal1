@@ -15,6 +15,7 @@ RUN mkdir -p runtime web/assets web/uploads/reclamacoes \
     && chown -R www-data:www-data runtime web/assets web/uploads
 
 COPY docker/apache.conf /etc/apache2/sites-available/000-default.conf
+COPY docker/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 

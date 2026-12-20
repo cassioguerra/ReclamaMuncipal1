@@ -181,6 +181,13 @@ class SiteController extends Controller
                 ->andWhere(['ativo' => 1])
                 ->one();
 
+            // O navegador envia quebra de linha como \r\n (2 caracteres); o servidor conta 1.
+            foreach (['titulo', 'descricao', 'endereco', 'bairro'] as $campoTexto) {
+                if (isset($post[$campoTexto]) && is_string($post[$campoTexto])) {
+                    $post[$campoTexto] = str_replace(["\r\n", "\r"], "\n", $post[$campoTexto]);
+                }
+            }
+
             $model = new Reclamacao();
             $model->cidadao_id   = Yii::$app->user->id;
             $model->categoria_id = $categoria ? $categoria->id : null;
@@ -195,54 +202,31 @@ class SiteController extends Controller
             ], true) ? $post['urgencia'] : Reclamacao::URGENCIA_BAIXA;
             $model->status_rec   = Reclamacao::STATUS_PENDENTE;
 
-            if ($model->save()) {
-                // Recarrega do banco para obter o protocolo gerado em afterSave
-                $saved = Reclamacao::find()
-                    ->where(['cidadao_id' => Yii::$app->user->id])
-                    ->orderBy(['id' => SORT_DESC])
-                    ->one();
-                if ($saved !== null) {
-                    $model = $saved;
+            $salvou = false;
+            $transacao = Yii::$app->db->beginTransaction();
+            try {
+                $salvou = $model->save();
+                $salvou ? $transacao->commit() : $transacao->rollBack();
+            } catch (\app\components\DadosInvalidosException $e) {
+                $transacao->rollBack();
+                Yii::$app->session->setFlash('error', $e->getMessage());
+                return $this->render('reclamar', ['old' => $post]);
+            } catch (\yii\db\Exception $e) {
+                $transacao->rollBack();
+                Yii::error('Falha ao salvar reclamação: ' . $e->getMessage(), 'reclamar');
+                Yii::$app->session->setFlash('error', 'Não foi possível registrar a reclamação agora. Seus dados foram mantidos; tente enviar novamente.');
+                return $this->render('reclamar', ['old' => $post]);
+            } finally {
+                if ($transacao->getIsActive()) {
+                    $transacao->rollBack();
                 }
+            }
 
-                // Processa fotos enviadas
-                try {
-                    $uploadedFiles = \yii\web\UploadedFile::getInstancesByName('fotos');
-                    if (!empty($uploadedFiles) && $model->id) {
-                        $uploadDir = Yii::getAlias('@webroot') . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'reclamacoes' . DIRECTORY_SEPARATOR;
-                        if (!is_dir($uploadDir)) {
-                            mkdir($uploadDir, 0755, true);
-                        }
-                        $allowed = ['image/jpeg', 'image/png', 'image/webp'];
-                        $extMap  = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
-                        foreach ($uploadedFiles as $file) {
-                            if ($file->error !== UPLOAD_ERR_OK) {
-                                continue;
-                            }
-                            $mime = $file->type;
-                            if (!in_array($mime, $allowed, true) && function_exists('mime_content_type')) {
-                                $mime = mime_content_type($file->tempName) ?: $mime;
-                            }
-                            if (!in_array($mime, $allowed, true)) {
-                                continue;
-                            }
-                            $ext      = $extMap[$mime] ?? 'jpg';
-                            $fileName = $model->id . '_' . uniqid() . '.' . $ext;
-                            if ($file->saveAs($uploadDir . $fileName)) {
-                                $foto                = new ReclamacaoFoto();
-                                $foto->reclamacao_id = $model->id;
-                                $foto->caminho       = $fileName;
-                                $foto->nome_original = $file->name;
-                                $foto->mime_type     = $mime;
-                                $foto->tamanho_bytes = (int) $file->size;
-                                if (!$foto->save()) {
-                                    Yii::error('Erro ao salvar ReclamacaoFoto: ' . json_encode($foto->errors), 'reclamar');
-                                }
-                            }
-                        }
-                    }
-                } catch (\Throwable $e) {
-                    Yii::error('Erro ao salvar fotos: ' . $e->getMessage(), 'reclamar');
+            if ($salvou) {
+                $model->refresh();
+                $avisosFotos = $this->salvarFotos($model);
+                if ($avisosFotos) {
+                    Yii::$app->session->setFlash('warning', 'Reclamação registrada, mas: ' . implode(' ', $avisosFotos));
                 }
 
                 $protocolo = $model->protocolo ?: ('#' . $model->id);
@@ -255,13 +239,89 @@ class SiteController extends Controller
 
             // Erros de validação
             $erros = [];
-            foreach ($model->getErrors() as $attr => $msgs) {
-                $erros[] = $model->getAttributeLabel($attr) . ': ' . $msgs[0];
+            foreach ($model->getErrors() as $msgs) {
+                $erros[] = $msgs[0];
             }
-            Yii::$app->session->setFlash('error', implode('; ', $erros));
+            Yii::$app->session->setFlash('error', implode(' ', $erros));
+            return $this->render('reclamar', ['old' => $post]);
         }
 
-        return $this->render('reclamar');
+        return $this->render('reclamar', ['old' => []]);
+    }
+
+    /**
+     * Salva as fotos enviadas (até 5, 10 MB cada, JPG/PNG/WEBP pelo conteúdo real do arquivo).
+     * Falha de foto nunca derruba a reclamação: devolve a lista de avisos para o usuário.
+     *
+     * @return string[]
+     */
+    private function salvarFotos(Reclamacao $model): array
+    {
+        $avisos = [];
+        try {
+            $enviadas = \yii\web\UploadedFile::getInstancesByName('fotos');
+            if (empty($enviadas) || !$model->id) {
+                return [];
+            }
+            $uploadDir = Yii::getAlias('@webroot') . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'reclamacoes' . DIRECTORY_SEPARATOR;
+            if (!is_dir($uploadDir)) {
+                mkdir($uploadDir, 0755, true);
+            }
+            $extMap  = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+            $aceitas = 0;
+            foreach ($enviadas as $file) {
+                $nome = mb_substr((string) $file->name, 0, 60, 'UTF-8');
+                if ($file->error === UPLOAD_ERR_INI_SIZE || $file->error === UPLOAD_ERR_FORM_SIZE
+                    || $file->size > 10 * 1024 * 1024) {
+                    $avisos[] = "$nome: maior que 10 MB.";
+                    continue;
+                }
+                if ($file->error !== UPLOAD_ERR_OK) {
+                    $avisos[] = "$nome: não foi possível enviar.";
+                    continue;
+                }
+                if ($file->size === 0) {
+                    $avisos[] = "$nome: arquivo vazio.";
+                    continue;
+                }
+                if ($aceitas >= 5) {
+                    $avisos[] = "$nome: limite de 5 fotos por reclamação.";
+                    continue;
+                }
+                // Tipo pelo CONTEÚDO do arquivo, nunca pelo que o navegador declara.
+                $mime = function_exists('mime_content_type') ? (string) @mime_content_type($file->tempName) : '';
+                if (!isset($extMap[$mime])) {
+                    $avisos[] = "$nome: formato não aceito (use JPG, PNG ou WEBP).";
+                    continue;
+                }
+                $fileName = $model->id . '_' . uniqid() . '.' . $extMap[$mime];
+                if (!$file->saveAs($uploadDir . $fileName)) {
+                    $avisos[] = "$nome: não foi possível salvar.";
+                    continue;
+                }
+                try {
+                    $foto                = new ReclamacaoFoto();
+                    $foto->reclamacao_id = $model->id;
+                    $foto->caminho       = $fileName;
+                    $foto->nome_original = mb_substr((string) $file->name, 0, 255, 'UTF-8');
+                    $foto->mime_type     = $mime;
+                    $foto->tamanho_bytes = (int) $file->size;
+                    if ($foto->save()) {
+                        $aceitas++;
+                        continue;
+                    }
+                    Yii::error('Erro ao salvar ReclamacaoFoto: ' . json_encode($foto->errors), 'reclamar');
+                } catch (\Throwable $e) {
+                    Yii::error('Erro ao salvar ReclamacaoFoto: ' . $e->getMessage(), 'reclamar');
+                }
+                @unlink($uploadDir . $fileName);
+                $avisos[] = "$nome: não foi possível salvar.";
+            }
+        } catch (\Throwable $e) {
+            Yii::error('Erro ao salvar fotos: ' . $e->getMessage(), 'reclamar');
+            $avisos[] = 'Algumas fotos não puderam ser salvas.';
+        }
+        return $avisos;
     }
 
     /**
@@ -555,10 +615,14 @@ class SiteController extends Controller
     {
         $this->layout = Yii::$app->user->isGuest ? 'main' : 'sidebar';
 
-        $nome     = trim((string) Yii::$app->request->post('nome',     ''));
-        $email    = trim((string) Yii::$app->request->post('email',    ''));
-        $assunto  = trim((string) Yii::$app->request->post('assunto',  ''));
-        $mensagem = trim((string) Yii::$app->request->post('mensagem', ''));
+        $texto = static function (string $campo): string {
+            $v = Yii::$app->request->post($campo, '');
+            return is_string($v) ? trim($v) : '';
+        };
+        $nome     = $texto('nome');
+        $email    = $texto('email');
+        $assunto  = $texto('assunto');
+        $mensagem = $texto('mensagem');
 
         if (Yii::$app->request->isPost) {
             $erros = [];

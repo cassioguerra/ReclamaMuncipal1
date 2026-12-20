@@ -161,8 +161,9 @@ class Reclamacao extends OracleActiveRecord
     public function beforeSave($insert): bool
     {
         if ($insert && empty($this->protocolo)) {
-            // Valor temporário único — será substituído em afterSave com o ID real
-            $this->protocolo = 'TMP-' . uniqid('', true);
+            // Valor temporário único (máx. 20 caracteres, tamanho da coluna) — será
+            // substituído em afterSave com o ID real. 'T' + 18 hex = 19 caracteres.
+            $this->protocolo = 'T' . bin2hex(random_bytes(9));
         }
         return parent::beforeSave($insert);
     }
@@ -170,7 +171,7 @@ class Reclamacao extends OracleActiveRecord
     public function afterSave($insert, $changedAttributes): void
     {
         parent::afterSave($insert, $changedAttributes);
-        if ($insert && str_starts_with((string) $this->protocolo, 'TMP-')) {
+        if ($insert && preg_match('/^T[0-9a-f]{18}$/', (string) $this->protocolo) === 1) {
             $protocolo = date('Y') . str_pad((string) $this->id, 6, '0', STR_PAD_LEFT);
             static::updateAll(['protocolo' => $protocolo], ['id' => $this->id]);
             $this->protocolo = $protocolo;

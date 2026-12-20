@@ -50,6 +50,21 @@ class Cidadao extends OracleActiveRecord implements IdentityInterface
         ];
     }
 
+    /**
+     * Valores não-texto vindos do POST (ex.: username[]=x) viram vazio já no carregamento,
+     * para o formulário poder ser reexibido sem erro.
+     */
+    public function load($data, $formName = null): bool
+    {
+        $ok = parent::load($data, $formName);
+        foreach (['username', 'email', 'nome_completo', 'telefone', 'senha', 'senha_confirmar'] as $campo) {
+            if (!is_scalar($this->$campo) && $this->$campo !== null) {
+                $this->$campo = '';
+            }
+        }
+        return $ok;
+    }
+
     public function rules(): array
     {
         return [

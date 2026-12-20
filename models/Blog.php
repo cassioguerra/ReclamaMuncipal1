@@ -55,24 +55,27 @@ class Blog extends OracleActiveRecord
     {
         return [
             [['titulo', 'resumo', 'conteudo'], 'required'],
+            [['titulo', 'resumo', 'conteudo'], 'filter', 'filter' => static fn($v) => is_string($v) ? str_replace(["\r\n", "\r"], "\n", $v) : $v],
             ['titulo',  'string', 'max' => 200],
             ['resumo',  'string', 'max' => 500],
             ['conteudo','string'],
-            ['ativo',   'integer'],
+            ['ativo',   'integer', 'min' => 0, 'max' => 1],
             ['ativo',   'default', 'value' => 1],
-            ['cidadao_id', 'integer'],
+            ['cidadao_id', 'integer', 'min' => 1],
             [['foto_capa', 'foto_banner'], 'string', 'max' => 500],
             [
                 'foto_capa_file', 'file',
                 'extensions'  => ['jpg', 'jpeg', 'png', 'webp'],
                 'mimeTypes'   => ['image/jpeg', 'image/png', 'image/webp'],
-                'maxSize'     => 5 * 1024 * 1024,
+                'maxSize'     => 10 * 1024 * 1024,
+                'tooBig'      => 'A foto não pode ultrapassar 10 MB.',
             ],
             [
                 'foto_banner_file', 'file',
                 'extensions'  => ['jpg', 'jpeg', 'png', 'webp'],
                 'mimeTypes'   => ['image/jpeg', 'image/png', 'image/webp'],
-                'maxSize'     => 5 * 1024 * 1024,
+                'maxSize'     => 10 * 1024 * 1024,
+                'tooBig'      => 'A foto não pode ultrapassar 10 MB.',
             ],
         ];
     }

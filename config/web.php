@@ -11,6 +11,7 @@ $config = [
         '@bower' => '@vendor/bower-asset',
         '@npm'   => '@vendor/npm-asset',
     ],
+    'language' => 'pt-BR',
     'components' => [
         'request' => [
             // O Apache recebe o tráfego por um proxy local (Render): confia no cabeçalho
@@ -30,6 +31,7 @@ $config = [
             'enableAutoLogin' => true,
         ],
         'errorHandler' => [
+            'class' => 'app\components\ErrorHandler',
             'errorAction' => 'site/error',
         ],
         'log' => [
