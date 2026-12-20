@@ -86,14 +86,14 @@ $this->registerLinkTag(['rel' => 'icon', 'type' => 'image/x-icon', 'href' => Yii
                     . '<button class="btn-nav-usuario dropdown-toggle" type="button"'
                     . ' data-bs-toggle="dropdown" aria-expanded="false">'
                     . '<span class="nav-avatar">'
-                    . strtoupper(substr(Yii::$app->user->identity->username, 0, 1))
+                    . Html::encode(mb_strtoupper(mb_substr(Yii::$app->user->identity->username, 0, 1, 'UTF-8'), 'UTF-8'))
                     . '</span>'
                     . '<span class="ms-2">' . Html::encode(Yii::$app->user->identity->username) . '</span>'
                     . '</button>'
                     . '<ul class="dropdown-menu dropdown-menu-end dropdown-nav-usuario">'
                     . '<li class="dropdown-header-item">'
                     . '<div class="dropdown-avatar">'
-                    . strtoupper(substr(Yii::$app->user->identity->username, 0, 1))
+                    . Html::encode(mb_strtoupper(mb_substr(Yii::$app->user->identity->username, 0, 1, 'UTF-8'), 'UTF-8'))
                     . '</div>'
                     . '<div><strong>' . Html::encode(Yii::$app->user->identity->username) . '</strong>'
                     . '<br><small class="text-muted">Cidadão</small></div>'

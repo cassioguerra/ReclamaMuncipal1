@@ -15,7 +15,7 @@ $this->title = 'Meu Perfil';
 $this->params['breadcrumbs'][] = $this->title;
 
 $usuario = Yii::$app->user->identity;
-$inicial = strtoupper(substr($usuario->username, 0, 1));
+$inicial = Html::encode(mb_strtoupper(mb_substr($usuario->username, 0, 1, 'UTF-8'), 'UTF-8'));
 
 $stats = [
     ['valor' => (string) $total,       'label' => 'Reclamações',  'icone' => 'bi-megaphone-fill',    'cor' => 'stat-azul'],

@@ -67,6 +67,8 @@ class SiteController extends Controller
      */
     public function actionIndex()
     {
+        $this->layout = Yii::$app->user->isGuest ? 'main' : 'sidebar';
+
         $db = Yii::$app->db;
 
         $total = (int) $db->createCommand('SELECT COUNT(*) FROM reclamacao')->queryScalar();
@@ -421,6 +423,8 @@ class SiteController extends Controller
      */
     public function actionFaleConosco()
     {
+        $this->layout = Yii::$app->user->isGuest ? 'main' : 'sidebar';
+
         $nome     = trim((string) Yii::$app->request->post('nome',     ''));
         $email    = trim((string) Yii::$app->request->post('email',    ''));
         $assunto  = trim((string) Yii::$app->request->post('assunto',  ''));

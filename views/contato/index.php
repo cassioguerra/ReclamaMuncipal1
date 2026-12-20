@@ -59,7 +59,7 @@ $isGestor = !Yii::$app->user->isGuest && Yii::$app->user->identity->isGestor();
     <div class="row g-4">
         <?php foreach ($contatos as $c): ?>
         <?php
-            $inicial  = strtoupper(substr($c->nome, 0, 1));
+            $inicial  = Html::encode(mb_strtoupper(mb_substr($c->nome, 0, 1, 'UTF-8'), 'UTF-8'));
             $fotoUrl  = $c->getFotoUrl();
         ?>
         <div class="col-sm-6 col-lg-4">

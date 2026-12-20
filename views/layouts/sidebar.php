@@ -230,12 +230,25 @@ $this->registerMetaTag(['name' => 'viewport', 'content' => 'width=device-width, 
 
         <div class="sb-section-title">Site</div>
 
+        <a href="<?= Url::to(['/site/index']) ?>"
+           class="sb-link <?= Yii::$app->controller->id === 'site' && Yii::$app->controller->action->id === 'index' ? 'active' : '' ?>">
+            <i class="bi bi-house-fill"></i> Início
+        </a>
+
+        <?php if (Yii::$app->user->isGuest || !Yii::$app->user->identity->isGestor()): ?>
+        <a href="<?= Url::to(['/blog/index']) ?>"
+           class="sb-link <?= Yii::$app->controller->id === 'blog' ? 'active' : '' ?>">
+            <i class="bi bi-newspaper"></i> Blog
+        </a>
+        <?php endif ?>
+
         <a href="<?= Url::to(['/contato/index']) ?>"
            class="sb-link <?= Yii::$app->controller->id === 'contato' ? 'active' : '' ?>">
             <i class="bi bi-person-lines-fill"></i> Contatos
         </a>
 
-        <a href="<?= Url::to(['/site/contact']) ?>" class="sb-link">
+        <a href="<?= Url::to(['/site/fale-conosco']) ?>"
+           class="sb-link <?= Yii::$app->controller->action->id === 'fale-conosco' ? 'active' : '' ?>">
             <i class="bi bi-envelope-fill"></i> Fale Conosco
         </a>
 
@@ -267,7 +280,7 @@ $this->registerMetaTag(['name' => 'viewport', 'content' => 'width=device-width, 
         <?php $identity = Yii::$app->user->identity; ?>
         <div class="sb-user">
             <div class="sb-avatar">
-                <?= strtoupper(substr((string) $identity->username, 0, 1)) ?>
+                <?= Html::encode(mb_strtoupper(mb_substr((string) $identity->username, 0, 1, 'UTF-8'), 'UTF-8')) ?>
             </div>
             <div class="sb-user-info">
                 <div class="sb-user-name"><?= Html::encode($identity->nome_completo ?: $identity->username) ?></div>

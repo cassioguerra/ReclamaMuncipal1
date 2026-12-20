@@ -57,6 +57,7 @@ class ContatoController extends Controller
      */
     public function actionIndex(): string
     {
+        $this->layout = Yii::$app->user->isGuest ? 'main' : 'sidebar';
         $contatos = Contato::listaPublica();
         return $this->render('index', ['contatos' => $contatos]);
     }

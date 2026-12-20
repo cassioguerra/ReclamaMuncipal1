@@ -14,7 +14,7 @@ $usuario = Yii::$app->user->identity;
         <!-- Banner do usuário logado -->
         <div class="usuario-banner mb-4">
             <div class="avatar-circle">
-                <?= strtoupper(substr($usuario->username, 0, 1)) ?>
+                <?= Html::encode(mb_strtoupper(mb_substr($usuario->username, 0, 1, 'UTF-8'), 'UTF-8')) ?>
             </div>
             <div>
                 <p class="mb-0 fw-bold text-verde-escuro">

@@ -118,7 +118,7 @@ $this->title = 'Dashboard';
                 <div class="d-flex align-items-center gap-3 mb-3">
                     <div style="width:54px;height:54px;background:linear-gradient(135deg,#1a5c2a,#2d9e4a);border-radius:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
                         <span style="font-size:1.5rem;font-weight:800;color:#fff;">
-                            <?= strtoupper(substr((string) $cidadao->username, 0, 1)) ?>
+                            <?= Html::encode(mb_strtoupper(mb_substr((string) $cidadao->username, 0, 1, 'UTF-8'), 'UTF-8')) ?>
                         </span>
                     </div>
                     <div>
@@ -311,7 +311,7 @@ $this->title = 'Dashboard';
         <div class="d-flex align-items-center gap-3 mb-3">
             <div style="width:54px;height:54px;background:linear-gradient(135deg,#1a5c2a,#2d9e4a);border-radius:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
                 <span style="font-size:1.5rem;font-weight:800;color:#fff;">
-                    <?= strtoupper(substr((string) $cidadao->username, 0, 1)) ?>
+                    <?= Html::encode(mb_strtoupper(mb_substr((string) $cidadao->username, 0, 1, 'UTF-8'), 'UTF-8')) ?>
                 </span>
             </div>
             <div>
