@@ -116,16 +116,12 @@ $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (s
                             <div class="col-8">
                                 <label class="form-label fw-semibold" for="cidade"><i class="bi bi-buildings me-1"></i>Cidade</label>
                                 <input type="text" id="cidade" name="cidade" class="form-control form-control-lg"
-                                       maxlength="100" required placeholder="Cidade" value="<?= Html::encode($v('cidade')) ?>">
+                                       maxlength="100" required readonly placeholder="Vem do CEP" value="<?= Html::encode($v('cidade')) ?>">
                             </div>
                             <div class="col-4">
                                 <label class="form-label fw-semibold" for="uf">UF</label>
-                                <select id="uf" name="uf" class="form-select form-select-lg" required>
-                                    <option value="">--</option>
-                                    <?php foreach (\app\models\Reclamacao::UFS as $sigla): ?>
-                                    <option value="<?= Html::encode($sigla) ?>" <?= strtoupper($v('uf')) === $sigla ? 'selected' : '' ?>><?= Html::encode($sigla) ?></option>
-                                    <?php endforeach ?>
-                                </select>
+                                <input type="text" id="uf" name="uf" class="form-control form-control-lg" maxlength="2" required readonly
+                                       placeholder="UF" value="<?= Html::encode(strtoupper($v('uf'))) ?>">
                             </div>
                         </div>
                         <div class="row mb-4">
@@ -352,6 +348,7 @@ $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (s
         rua = document.getElementById('endereco'), status = document.getElementById('cep-status');
     var ultimo = '', ctrl = null;
 
+    function travar(sim) { cidade.readOnly = sim; uf.readOnly = sim; }
     function msg(texto, cor) { status.textContent = texto; status.className = 'small ' + (cor || 'text-muted'); }
 
     function formata() {
@@ -364,7 +361,7 @@ $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (s
     function auto(el, valor) {
         if (!el.value.trim() || preenchidoAuto[el.id]) { el.value = valor; preenchidoAuto[el.id] = true; }
     }
-    ['cidade', 'uf', 'bairro', 'endereco'].forEach(function (id) {
+    ['bairro', 'endereco'].forEach(function (id) {
         document.getElementById(id).addEventListener('input', function () { preenchidoAuto[id] = false; });
         document.getElementById(id).addEventListener('change', function () { preenchidoAuto[id] = false; });
     });
@@ -379,10 +376,12 @@ $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (s
             .then(function (j) {
                 if (cep.value.replace(/\D/g, '') !== d) { return; }
                 if (j.erro) {
-                    ['cidade', 'uf', 'bairro', 'endereco'].forEach(function (id) { if (preenchidoAuto[id]) { document.getElementById(id).value = ''; preenchidoAuto[id] = false; } });
-                    msg('CEP não encontrado. Confira o número ou preencha cidade e UF.', 'text-danger'); return; }
-                if (j.localidade) { auto(cidade, j.localidade); }
-                if (j.uf) { auto(uf, j.uf); preenchidoAuto.uf = true; }
+                    ['bairro', 'endereco'].forEach(function (id) { if (preenchidoAuto[id]) { document.getElementById(id).value = ''; preenchidoAuto[id] = false; } });
+                    cidade.value = ''; uf.value = ''; travar(true);
+                    msg('CEP não encontrado. Confira o número digitado.', 'text-danger'); return; }
+                if (j.localidade) { cidade.value = j.localidade; }
+                if (j.uf) { uf.value = j.uf; }
+                travar(true);
                 if (j.bairro) { auto(bairro, j.bairro); }
                 var rodouRua = false;
                 if (j.logradouro && (!rua.value.trim() || preenchidoAuto.endereco)) {
@@ -394,7 +393,7 @@ $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (s
             .catch(function (e) {
                 if (e && e.name === 'AbortError' && ctrl !== meu) { return; }   // substituída por busca mais nova
                 if (cep.value.replace(/\D/g, '') !== d) { return; }
-                msg('Não foi possível buscar agora. Preencha cidade e UF manualmente.', 'text-warning');
+                travar(false); msg('Não foi possível buscar o CEP agora. Preencha cidade e UF manualmente.', 'text-warning');
             })
             .finally(function () { clearTimeout(timer); });
     }
@@ -402,7 +401,7 @@ $v = static fn(string $k): string => isset($old[$k]) && is_scalar($old[$k]) ? (s
     cep.addEventListener('input', function () {
         var d = formata();
         if (d.length === 8 && d !== ultimo) { ultimo = d; buscar(d); }
-        else if (d.length < 8) { ultimo = ''; msg('Digite o CEP para preencher a cidade automaticamente.'); }
+        else if (d.length < 8) { ultimo = ''; cidade.value = ''; uf.value = ''; travar(true); msg('Digite o CEP para preencher a cidade automaticamente.'); }
     });
     formata();
 })();

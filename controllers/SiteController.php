@@ -205,6 +205,24 @@ class SiteController extends Controller
             ], true) ? $post['urgencia'] : Reclamacao::URGENCIA_BAIXA;
             $model->status_rec   = Reclamacao::STATUS_PENDENTE;
 
+            // Cidade e UF vêm do CEP (consulta no servidor): o que o navegador enviou é sobrescrito.
+            // Se o ViaCEP estiver fora do ar, vale o que foi digitado (validado pelo model).
+            $cepLimpo = preg_replace('/[\s.\-]/', '', (string) $model->cep);
+            if (preg_match('/^\d{8}$/', $cepLimpo)) {
+                $viaCep = \app\components\ViaCep::consultar($cepLimpo);
+                if ($viaCep === false) {
+                    Yii::$app->session->setFlash('error', 'CEP não encontrado. Confira o número digitado.');
+                    return $this->render('reclamar', ['old' => $post]);
+                }
+                if (is_array($viaCep)) {
+                    $model->cidade = $viaCep['cidade'];
+                    $model->uf     = $viaCep['uf'];
+                    if (trim((string) $model->bairro) === '' && $viaCep['bairro'] !== '') {
+                        $model->bairro = mb_substr($viaCep['bairro'], 0, 100, 'UTF-8');
+                    }
+                }
+            }
+
             $salvou = false;
             $transacao = Yii::$app->db->beginTransaction();
             try {
