@@ -258,6 +258,10 @@ $this->registerMetaTag(['name' => 'viewport', 'content' => 'width=device-width, 
            class="sb-link <?= Yii::$app->controller->id === 'gestao' ? 'active' : '' ?>">
             <i class="bi bi-clipboard2-check-fill"></i> Reclamações
         </a>
+        <a href="<?= Url::to(['/usuarios/index']) ?>"
+           class="sb-link <?= Yii::$app->controller->id === 'usuarios' ? 'active' : '' ?>">
+            <i class="bi bi-shield-lock-fill"></i> Usuários
+        </a>
         <a href="<?= Url::to(['/contato/criar']) ?>"
            class="sb-link <?= Yii::$app->controller->id === 'contato' && Yii::$app->controller->action->id === 'criar' ? 'active' : '' ?>">
             <i class="bi bi-plus-circle-fill"></i> Novo Contato
